@@ -65,33 +65,6 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 扩展未上架 Chrome 应用商店，只能以「开发者模式加载已解压扩展」的方式安装。
 
-## 自托管自动更新（可选，Windows + Chrome）
-
-「开发者模式加载解压目录」这条路**没有任何自动更新通道**（Chrome 的 `update_url` 只对商店安装或策略安装的扩展生效），想让浏览器自己拉新版，就得走企业策略 + 自托管更新清单。仓库里已经备好这两样：
-
-- 签名好的 crx：`docs/sun-panel-companion.crx`（固定私钥，扩展 ID 恒为 `dckheaalnoigkigolccklkdfnclohadd`）
-- 更新清单：`docs/update.xml`（Pages 地址 `https://shaufo.github.io/sun-panel-companion/update.xml`）
-
-**装法（一次）**：把下面内容存成 `sun-panel-companion.reg`，右键「以管理员身份运行」合并，然后完全退出 Chrome 再打开，到 `chrome://policy` 点「重新加载政策」，扩展会被自动装上并保持最新。
-
-```
-Windows Registry Editor Version 5.00
-
-[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist]
-"1"="dckheaalnoigkigolccklkdfnclohadd;https://shaufo.github.io/sun-panel-companion/update.xml"
-```
-
-Edge 把键名换成 `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist`，清单地址不变。
-
-**注意**：
-
-- 策略装出来的是一个**新的扩展条目**，跟开发者模式那份 ID 不同，收藏设置要重填一次（面板已登录时地址和 token 会自动读回来）；确认新版能用后，把开发者模式那份删掉，免得两份同时改书签栏
-- `ExtensionInstallForcelist` 装的扩展用户不能手动禁用/删除，要去掉就把这条注册表值删了
-- 改策略需要管理员权限；不想碰注册表就继续用解压加载 + 手动更新
-
-**以后发版**：`pwsh tools\pack-crx.ps1` 会重新签名 crx、按 `manifest.json` 的 version 重写 `update.xml`，然后把 `docs\` 推上去，Chrome 下次检查更新（默认几小时内）就会拉到新版。
-
-
 ## 连接面板
 
 **最省事的方式：先登录面板。** 扩展只要发现浏览器里有已登录的面板页，就会直接读它「系统应用 → 设置 → OpenAPI」里的 token，并把地址按当前面板 origin 补成 `/openapi/v1`，全程不用复制粘贴；点扩展图标时如果还没配对会自动做一次。
@@ -180,10 +153,8 @@ sun-panel-companion/
 ├── content.js         token 扫描与自动配对、面板卡片索引、右键「收藏到指定分组」浮层、页面图标清单
 ├── popup.html/js      工具栏弹窗（锚在图标下）：状态栏、分组/标题/地址/图标/备注、保存
 ├── options.html/js    设置页：Token 登录、偏好、新标签页、书签同步
-├── newtab.html/js     新标签页：探测主备地址后跳转或 iframe 内嵌 + 顶部自绘书签栏
-├── icons/             16 / 32 / 48 / 128 图标
-├── docs/              自托管更新：签名 crx + update.xml（GitHub Pages 从这里发布）
-└── tools/pack-crx.ps1 用固定私钥重新签名 crx、按版本号重写 update.xml
+├── newtab.html/js     新标签页：探测主备地址后跳转或 iframe 内嵌
+└── icons/             16 / 32 / 48 / 128 图标
 ```
 
 ## 已知限制

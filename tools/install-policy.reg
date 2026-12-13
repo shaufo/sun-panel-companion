@@ -1,7 +1,0 @@
-﻿Windows Registry Editor Version 5.00
-
-; 给 Chrome 装自托管自动更新（右键「以管理员身份运行」合并后重启 Chrome）
-; 撤掉：删掉下面这条注册表值
-
-[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist]
-"1"="dckheaalnoigkigolccklkdfnclohadd;https://shaufo.github.io/sun-panel-companion/update.xml"

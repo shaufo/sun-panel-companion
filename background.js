@@ -941,7 +941,7 @@ async function searchIcons(query, limit) {
 
 /* -------------------------------- 连通探测 ------------------------------- */
 
-async function probeUrl(url, timeout = 1600) {
+async function probeUrl(url, timeout = 800) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {

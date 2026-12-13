@@ -418,15 +418,6 @@ function showSetup(reason) {
   mainBtn.disabled = false;
 }
 
-function showChecking() {
-  wrap.style.display = 'block';
-  frame.style.display = 'none';
-  setupBox.style.display = 'none';
-  mainBtn.style.display = 'none';
-  cardTitle.innerHTML = '<span class="spin"></span> 正在连接面板…';
-  cardDesc.textContent = '探测地址可达性，最慢 2 秒。';
-}
-
 function showFail(reason, target) {
   wrap.style.display = 'block';
   frame.style.display = 'none';
@@ -451,6 +442,18 @@ async function probe(urls) {
   return res.ok && res.reachable !== false && res.url ? res.url : '';
 }
 
+async function lastGoodTarget(targets) {
+  try {
+    const got = await chrome.storage.local.get('lastGoodTab');
+    const last = got && got.lastGoodTab;
+    const fresh = last && Date.now() - (Number(last.ts) || 0) < 30 * 60 * 1000;
+    if (fresh && targets.indexOf(last.url) !== -1) return last.url;
+  } catch (err) {
+    /* 读不到缓存就当没有 */
+  }
+  return '';
+}
+
 async function openPanel(settings, panel) {
   const primary = trimHost(settings.newTabPrimary) || (panel && panel.host) || '';
   const backup = trimHost(settings.newTabBackup);
@@ -458,13 +461,35 @@ async function openPanel(settings, panel) {
   if (!targets.length) return showSetup('');
   panelTarget = primary || targets[0];
 
-  showChecking();
-  const reachable = await probe(targets);
-  if (!reachable) return showFail('主地址和备用地址都没响应。', targets[0]);
-  panelTarget = reachable;
+  const trusted = await lastGoodTarget(targets);
 
-  if (settings.newTabFrame !== false) return showFrame(reachable);
-  location.replace(reachable + '/');
+  // 跳转模式：先确认能通再走，免得跳到错误页
+  if (settings.newTabFrame === false) {
+    const reachable = trusted || (await probe(targets));
+    if (!reachable) return showFail('主地址和备用地址都没响应。', targets[0]);
+    panelTarget = reachable;
+    try {
+      await chrome.storage.local.set({ lastGoodTab: { url: reachable, ts: Date.now() } });
+    } catch (err) {
+      /* 存不进去不影响打开 */
+    }
+    return location.replace(reachable + '/');
+  }
+
+  // 内嵌模式：先用上次验证过的地址（没有就直接用主地址）立刻开画，探测在后台悄悄做
+  showFrame(trusted || panelTarget);
+  if (trusted) return;
+
+  probe(targets).then((reachable) => {
+    if (!reachable) return showFail('主地址和备用地址都没响应。', targets[0]);
+    panelTarget = reachable;
+    try {
+      chrome.storage.local.set({ lastGoodTab: { url: reachable, ts: Date.now() } });
+    } catch (err) {
+      /* 忽略 */
+    }
+    if (frame.src !== reachable + '/') frame.src = reachable + '/';
+  });
 }
 
 async function boot() {

@@ -493,6 +493,14 @@
     return node;
   }
 
+  function logoUrl() {
+    try {
+      return chrome.runtime.getURL('icons/icon48.png');
+    } catch (err) {
+      return '';
+    }
+  }
+
   function styleText(dark) {
     return `
       :host { all: initial; }
@@ -514,8 +522,8 @@
       @keyframes spIn { from { opacity: 0; transform: translateY(-8px) scale(.99); } to { opacity: 1; transform: none; } }
       .head { display: flex; align-items: center; gap: 10px; padding: 16px 18px 10px; }
       .head .logo {
-        width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
-        background: linear-gradient(135deg,#18A058,#36AD6A); color: #fff; font-size: 13px; font-weight: 700;
+        width: 26px; height: 26px; border-radius: 7px;
+        background: url("${logoUrl()}") center/contain no-repeat;
       }
       .head h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; letter-spacing: .2px; }
       .head .close {
@@ -651,7 +659,7 @@
 
     const closeBtn = el('button', { class: 'close', title: '关闭（Esc）', text: '×', onClick: closeOverlay });
     const head = el('div', { class: 'head' }, [
-      el('div', { class: 'logo', text: 'SP' }),
+      el('div', { class: 'logo' }),
       el('h1', { text: '收藏到 Sun-Panel' }),
       closeBtn
     ]);

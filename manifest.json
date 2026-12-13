@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sun-Panel 伴侣",
   "short_name": "Sun-Panel 伴侣",
-  "version": "2.6.13",
+  "version": "2.6.14",
   "description": "用 Sun-Panel 官方 OpenAPI 一键收藏网页：token 登录、只收域名一种形态、站点图标与图标搜索、重复锁按钮、书签分目录同步，点图标在图标下方弹出收藏面板（自动读取面板 OpenAPI、带连接状态与设置入口）、还能把面板设为新标签页；图标可由浏览器代传进面板图库，绕开面板拉不到外网图的问题。",
   "minimum_chrome_version": "104",
   "permissions": [

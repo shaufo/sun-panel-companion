@@ -12,8 +12,8 @@
   }
   .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #eef0f3; }
   .logo {
-    width: 24px; height: 24px; border-radius: 7px; background: #18A058; color: #fff;
-    font: 700 11px/24px system-ui; text-align: center; letter-spacing: .5px;
+    width: 24px; height: 24px; border-radius: 6px;
+    background: url(icons/icon48.png) center/contain no-repeat;
   }
   .head h1 { margin: 0; font-size: 14px; font-weight: 600; }
   .status { margin-left: auto; display: flex; align-items: center; gap: 6px; color: #6b7280; font-size: 12px; }
@@ -73,7 +73,7 @@
 </head>
 <body>
   <div class="head">
-    <div class="logo">SP</div>
+    <div class="logo"></div>
     <h1>收藏到 Sun-Panel</h1>
     <div class="status" id="status"><span class="dot"></span><span id="status-text">连接中…</span></div>
     <button class="iconbtn" id="open-options" title="打开设置">⚙</button>

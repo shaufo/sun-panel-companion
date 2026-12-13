@@ -3,6 +3,9 @@
 *.crx
 *.pem
 
+# 自托管自动更新用的签名 crx 要进仓库（GitHub Pages 直接从 docs/ 提供）
+!docs/*.crx
+
 # 依赖与临时文件
 node_modules/
 package-lock.json

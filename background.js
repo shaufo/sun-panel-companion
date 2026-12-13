@@ -24,7 +24,9 @@ const DEFAULT_SETTINGS = {
   domIndex: true,       // 面板标签页打开时，顺带用页面卡片做一次弱去重
   // 新标签页
   newTabEnabled: true,
-  newTabFrame: false,     // false=跳转到面板 | true=新标签页里 iframe 内嵌
+  newTabFrame: true,      // true=新标签页里 iframe 内嵌（标签页仍停在新标签页上）| false=直接跳转到面板
+  newTabFrameUserSet: false, // 用户是否手动选过「内嵌 / 跳转」，升级迁移时尊重用户选择
+  newTabBookmarkBar: true, // 新标签页顶部按 Chrome 原生样式画一条书签栏
   newTabPrimary: '',      // 留空则用当前面板地址
   newTabBackup: ''
 };
@@ -769,6 +771,37 @@ function collectBookmarks(node, out, folder) {
   return out;
 }
 
+/* 新标签页书签栏的数据：书签栏 / 其他书签里的目录与直达链接 */
+async function bookmarkBarTree() {
+  const tree = await chrome.bookmarks.getTree();
+  const roots = (tree[0] && tree[0].children) || [];
+  const toItem = (node, depth) => {
+    if (node.url) return { kind: 'url', id: node.id, title: node.title || node.url, url: node.url };
+    const items = [];
+    for (const sub of node.children || []) {
+      if (sub.url) {
+        items.push({ kind: 'url', id: sub.id, title: sub.title || sub.url, url: sub.url });
+      } else if (depth < 1) {
+        items.push(toItem(sub, depth + 1));
+      }
+    }
+    return { kind: 'folder', id: node.id, title: node.title || '未命名', items: items.slice(0, 400) };
+  };
+  return roots.map((root) => {
+    const items = [];
+    for (const sub of root.children || []) {
+      if (sub.url) items.push({ kind: 'url', id: sub.id, title: sub.title || sub.url, url: sub.url });
+      else items.push(toItem(sub, 0));
+    }
+    return {
+      id: root.id,
+      title: root.title || (root.id === '1' ? '书签栏' : root.id === '2' ? '其他书签' : '移动设备书签'),
+      items: items.slice(0, 400)
+    };
+  });
+}
+
+/* 书签根目录（书签栏 / 其他书签 / 移动设备书签）及各目录下的文件夹 */
 async function bookmarkRoots() {
   const tree = await chrome.bookmarks.getTree();
   const root = tree[0];
@@ -1091,7 +1124,10 @@ async function dispatch(msg) {
 
     case 'settings': {
       const state = await getState();
-      const next = Object.assign({}, state.settings, msg.patch || {});
+      const patch = Object.assign({}, msg.patch || {});
+      // 用户自己动过「内嵌 / 跳转」就不再被升级迁移覆盖
+      if (Object.prototype.hasOwnProperty.call(patch, 'newTabFrame')) patch.newTabFrameUserSet = true;
+      const next = Object.assign({}, state.settings, patch);
       await storeSet({ settings: next });
       return { ok: true, settings: next };
     }
@@ -1141,6 +1177,9 @@ async function dispatch(msg) {
 
     case 'bookmarkRoots':
       return { ok: true, roots: await bookmarkRoots() };
+
+    case 'bookmarkBar':
+      return { ok: true, roots: await bookmarkBarTree() };
 
     case 'syncBookmarks':
       return { ok: true, report: await syncBookmarks(msg) };
@@ -1220,6 +1259,11 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   buildMenus();
   const raw = await storeGet(['settings']);
   if (!raw.settings) await storeSet({ settings: DEFAULT_SETTINGS });
+  const stored = raw.settings || {};
+  // 升级迁移：老用户没主动选过「内嵌 / 跳转」，默认切到内嵌，标签页才停在新标签页上（书签栏才会显示）
+  if (!stored.newTabFrameUserSet && stored.newTabFrame === false) {
+    await storeSet({ settings: Object.assign({}, DEFAULT_SETTINGS, stored, { newTabFrame: true }) });
+  }
   if (details.reason === 'install') chrome.runtime.openOptionsPage();
 });
 

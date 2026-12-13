@@ -7,6 +7,17 @@
   :root {
     --bg: #0f1419; --fg: #e6edf1; --muted: #8b979e; --line: rgba(255,255,255,.10);
     --card: rgba(255,255,255,.05); --accent: #18A058; --accent-2: #36AD6A;
+    /* 书签栏：默认按 Chrome 浅色原生样式 */
+    --bm-bg: #ffffff; --bm-fg: #3c4043; --bm-icon: #5f6368;
+    --bm-hover: #f1f3f4; --bm-active: #e8eaed; --bm-line: #dadce0;
+    --bm-menu-bg: #ffffff; --bm-menu-shadow: 0 1px 3px rgba(60,64,67,.3), 0 4px 8px 3px rgba(60,64,67,.15);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bm-bg: #292a2d; --bm-fg: #e8eaed; --bm-icon: #9aa0a6;
+      --bm-hover: #3c4043; --bm-active: #4a4d51; --bm-line: #3c4043;
+      --bm-menu-bg: #292a2d; --bm-menu-shadow: 0 1px 3px rgba(0,0,0,.6), 0 4px 8px 3px rgba(0,0,0,.35);
+    }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
@@ -50,10 +61,71 @@
   .foot { margin-top: 18px; text-align: center; font-size: 11px; color: #5f6b72; }
   .spin { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); border-top-color: var(--accent-2); animation: sp .8s linear infinite; vertical-align: -2px; }
   @keyframes sp { to { transform: rotate(360deg); } }
-  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; display: none; }
+  iframe { position: fixed; left: 0; right: 0; bottom: 0; top: 0; width: 100%; height: 100%; border: 0; background: #fff; display: none; }
+
+  /* ------------------ 书签栏（对齐 Chrome 原生外观） ------------------ */
+  .bm-bar {
+    position: fixed; left: 0; right: 0; top: 0; height: 34px; z-index: 10;
+    display: none; align-items: center; gap: 0; padding: 0 4px;
+    background: var(--bm-bg); color: var(--bm-fg);
+    font: 12px/1 "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    user-select: none;
+  }
+  .bm-items { display: flex; align-items: center; gap: 1px; flex: 1 1 auto; height: 100%; overflow: hidden; }
+  .bm-chip {
+    display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; max-width: 170px;
+    border: 0; border-radius: 4px; background: transparent; color: inherit;
+    font: inherit; font-weight: 400; cursor: pointer; white-space: nowrap; overflow: hidden;
+    flex: 0 0 auto;
+  }
+  .bm-chip:hover { background: var(--bm-hover); }
+  .bm-chip:active { background: var(--bm-active); }
+  .bm-chip .bm-t { overflow: hidden; text-overflow: ellipsis; }
+  .bm-ico { flex: none; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--bm-icon); }
+  .bm-ico svg { width: 16px; height: 16px; }
+  .bm-fav { width: 16px; height: 16px; border-radius: 2px; flex: none; object-fit: contain; }
+  .bm-letter {
+    width: 16px; height: 16px; border-radius: 3px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: 600; color: #fff; background: #5f6368; text-transform: uppercase;
+  }
+  .bm-more {
+    display: none; align-items: center; justify-content: center; flex: none;
+    width: 22px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent;
+    color: var(--bm-icon); cursor: pointer; font: inherit;
+  }
+  .bm-more:hover { background: var(--bm-hover); }
+  .bm-more svg { width: 16px; height: 16px; }
+
+  .bm-menu {
+    position: fixed; z-index: 20; display: none; min-width: 180px; max-width: 340px;
+    max-height: 72vh; overflow-y: auto; padding: 4px 0; border-radius: 8px;
+    background: var(--bm-menu-bg); color: var(--bm-fg); box-shadow: var(--bm-menu-shadow);
+    font: 12px/1 "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .bm-row {
+    display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 10px;
+    border: 0; background: transparent; color: inherit; font: inherit; font-weight: 400;
+    text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
+    border-radius: 0;
+  }
+  .bm-row:hover { background: var(--bm-hover); }
+  .bm-row .bm-t { overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
+  .bm-row .bm-next { flex: none; width: 14px; height: 14px; color: var(--bm-icon); display: flex; align-items: center; }
+  /* 子目录从行的右边弹出来，跟原生一样 */
+  .bm-flyout { z-index: 21; max-height: 72vh; overflow-y: auto; }
+  .bm-empty { padding: 8px 10px; color: var(--bm-icon); }
 </style>
 </head>
 <body>
+  <div class="bm-bar" id="bm-bar">
+    <div class="bm-items" id="bm-items"></div>
+    <button class="bm-more" id="bm-more" title="还有更多书签">
+      <svg viewBox="0 0 16 16" fill="currentColor"><path d="M5.2 3.4 9.9 8l-4.7 4.6-.7-.7L8.3 8 4.5 4.1z"/><path d="M9.6 3.4 14.3 8l-4.7 4.6-.7-.7L12.7 8l-3.8-3.9z"/></svg>
+    </button>
+  </div>
+  <div class="bm-menu" id="bm-menu"></div>
+
   <div class="wrap" id="wrap">
     <div class="clock" id="clock">--:--</div>
     <div class="date" id="date"></div>

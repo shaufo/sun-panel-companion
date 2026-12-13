@@ -364,3 +364,11 @@ $('sync').addEventListener('click', async () => {
 });
 
 refresh().then(loadTree);
+const openAppearance = document.getElementById('open-appearance');
+if (openAppearance) {
+  openAppearance.addEventListener('click', (event) => {
+    event.preventDefault();
+    chrome.tabs.create({ url: 'chrome://settings/appearance' });
+  });
+}
+

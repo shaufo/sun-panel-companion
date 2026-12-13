@@ -82,6 +82,9 @@
   .tips { font-size: 12px; color: var(--muted); line-height: 1.8; }
   code { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
   .hr { height: 1px; background: var(--line); margin: 16px 0; }
+  .notice { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--field); border: 1px solid var(--line); font-size: 12px; line-height: 1.8; color: var(--muted); }
+  .notice-title { font-weight: 600; font-size: 12.5px; color: var(--fg); margin-bottom: 4px; }
+  .notice a { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -196,9 +199,29 @@
     <div class="switch">
       <div>
         <div class="txt">内嵌显示（iframe）</div>
-        <div class="desc">关＝跳转到面板（地址栏显示面板地址，最稳）；开＝在新标签页里嵌一个全屏 iframe，外观更像原生新标签页</div>
+        <div class="desc">开＝面板嵌在新标签页里，标签页地址仍停在新标签页；关＝直接跳到面板地址。两种都不影响 Chrome 书签栏那条限制，见下面说明</div>
       </div>
       <button class="toggle" data-key="newTabFrame"></button>
+    </div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">新标签页顶部画一条书签栏</div>
+        <div class="desc">照 Chrome 原生那条的规格画：白底、12px 灰字、文件夹描边图标、真实站点 favicon、放不下折成 » 号，跟随系统深浅色。只在「内嵌显示」下出现</div>
+      </div>
+      <button class="toggle" data-key="newTabBookmarkBar"></button>
+    </div>
+
+    <div class="notice">
+      <div class="notice-title">为什么要自己画</div>
+      <div>
+        Chrome 的书签栏设成「仅在新标签页显示」时，<b>不会</b>在扩展接管的新标签页上出现——Chrome 判定「是不是新标签页」只看地址是不是
+        <code>chrome://newtab</code>，扩展页的地址是 <code>chrome-extension://…</code>，一定判为不是（Chromium 源码里的
+        <code>IsShowingNTP()</code> 就是这么写死的，任何扩展都绕不过去）。想在扩展新标签页里有书签栏，只能自己画一条。
+        <br />
+        如果你更想要 100% 原生那条（有右键菜单、可拖动、可编辑），那就把 Chrome 的书签栏改成「一律显示」：
+        <a href="#" id="open-appearance">打开 Chrome 外观设置</a>
+      </div>
     </div>
 
     <div class="grid" style="margin-top:16px">

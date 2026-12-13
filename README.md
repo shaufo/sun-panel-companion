@@ -34,25 +34,17 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 | 主题 / 语言 / 圆角同步 | ❌ | 面板 v2 的这些设置不走 OpenAPI，扩展无法读取 |
 | 小窗打开、文字图标、自定义背景色 | ❌ | 这些字段在 OpenAPI 里没有对应参数，需要到面板里改 |
 
+## v2.6.12 更新
+
+- 增加新标签页显示收藏夹
+
 ## v2.6.3 更新
 
 - 修「面板标签页开着却提示没读到 token」：扩展重载后，之前就打开的标签页里没有 content script，消息发过去是空的
 - 现在后台发现标签页里没脚本，会用 `chrome.scripting.executeScript` 自动补装一次再读，不用手动刷新面板页（新增 `scripting` 权限）
 - 连补装都失败时，状态栏会直接提示「刷新一下面板页再试一次」，不再给含糊的「确认面板已登录」
 
-## v2.6.2 更新
 
-- 找到自动读取失败的真原因：面板内部接口 `/api/openApi/*` 认的是 **`token` 请求头**，不是 `Authorization: Bearer`。用 Bearer 一律回 `{"code":1000,"msg":"not logged in yet"}`
-- 另一处：面板登录态是 `UUID + hash` 的 69 位字符串（带连字符），旧版只认 24–64 位纯字母数字，会整条丢弃
-- 现在按 `token` 头优先、`Bearer` 次之、cookie 兜底依次尝试，登录态明文 / JSON 包裹 / JWT / UUID 四种形态都能识别
-- 已用真实面板验证：`POST /api/openApi/getTokenStatusInfo` 带头 `token: <登录态>` 返回 `{"code":0,"data":{"token":"57my…9e","status":true}}`
-
-## v2.6.1 更新
-
-- 查清面板那个 token 的「显示 / 隐藏」只是前端掩码：接口返回的是明文，界面上默认拿 40 个星号盖住，所以扩展读接口本身没问题
-- 修登录态识别：面板登录态可能是 JWT（带 `.` `-` `_`），旧版只认 24–64 位纯字母数字，导致「有登录态但读不到」；现在按 JWT 格式宽松识别，也支持 `sessionStorage` 和 `Bearer ` 前缀
-- 加一层兜底：内部接口仍读不到时，如果用户正开着「系统应用 → 设置 → OpenAPI」页面，扩展会自己点一下「显示」读出明文 token，再点回去恢复隐藏状态
-- 失败时把面板返回的原因（例如 `not logged in yet`）带到状态栏，不再只显示「没读到 token」
 
 ## v2.6.0 更新
 
@@ -61,28 +53,11 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 - 设置页的「从面板设置读取（需已登录）」也走这条新路径，读不到才回退旧的关键字扫描
 - 地址和 token 都不用再手抄
 
-## v2.5.0 更新
 
-- 收藏面板回到扩展图标下方弹出（`default_popup`），不再盖在页面中间；布局与截图里的浮层一致
-- 顶部加了连接状态（绿点=已连接，带面板版本；红点=未连接/失败）和齿轮按钮，一键打开设置
-- 弹窗里就能选图标：站点图标 / 搜索图标 / 图片链接，选中即时预览
-- 图标预览对 http 站点做了兜底：扩展页加载 http 图片会被混合内容拦掉，失败时由后台转成 data URL 再显示
-
-## v2.4.0 更新
-
-- 点扩展图标不再弹小窗，直接在当前页打开完整收藏浮层（截图里的那个页面），入口只有这一个
-- 去掉「网页收藏」：浮层、设置页、书签同步都不再有类型切换，统一收根域名
-- manifest 移除 `default_popup`，改为 `action.onClicked` 驱动浮层；非 http(s) 页面自动退到面板页 / 设置页
-
-## v2.3.0 更新
-
-- 图标改由浏览器代传面板图库（`/api/file/uploadImg`），解决面板拉不到 YouTube / GitHub 图标、报 `failed to save icon file ... connection reset by peer` 的问题
-- 面板拒绝下载图标时自动去掉 `isSaveIcon` 重试，卡片不会再整条建失败
-- 设置页新增「浏览器代传图标到面板图库」开关
 
 ## 安装
 
-1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.6.3.zip` 并解压（也可以直接 `git clone` 本仓库）
+1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.6.12.zip` 并解压（也可以直接 `git clone` 本仓库）
 2. 打开 `chrome://extensions`，右上角开启「开发者模式」
 3. 点「加载已解压的扩展程序」，选解压出来的 `sun-panel-companion` 目录
 
@@ -173,7 +148,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 ```
 sun-panel-companion/
-├── manifest.json      MV3 清单，v2.6.3（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
+├── manifest.json      MV3 清单，v2.6.12（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
 ├── background.js      OpenAPI 客户端、配对、去重、图标搜索、地址探测、书签同步、菜单与命令
 ├── content.js         token 扫描与自动配对、面板卡片索引、右键「收藏到指定分组」浮层、页面图标清单
 ├── popup.html/js      工具栏弹窗（锚在图标下）：状态栏、分组/标题/地址/图标/备注、保存

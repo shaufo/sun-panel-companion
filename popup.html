@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>收藏到 Sun-Panel</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 440px; background: #fff; color: #1f2329;
+    font: 13px/1.5 "PingFang SC", "Microsoft YaHei", -apple-system, system-ui, sans-serif;
+  }
+  .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #eef0f3; }
+  .logo {
+    width: 24px; height: 24px; border-radius: 7px; background: #18A058; color: #fff;
+    font: 700 11px/24px system-ui; text-align: center; letter-spacing: .5px;
+  }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .status { margin-left: auto; display: flex; align-items: center; gap: 6px; color: #6b7280; font-size: 12px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #c9cdd4; }
+  .status.ok .dot { background: #18A058; }
+  .status.bad .dot { background: #d03050; }
+  .iconbtn {
+    width: 26px; height: 26px; border: 1px solid #e5e7eb; border-radius: 7px; background: #fff;
+    cursor: pointer; color: #4b5563; font-size: 14px; line-height: 1; padding: 0;
+  }
+  .iconbtn:hover { background: #f5f7fa; }
+  .body { padding: 14px 16px 4px; }
+  .banner { display: none; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 10px; border-radius: 8px; background: #eef7f1; color: #10693a; font-size: 12px; }
+  .banner.err { background: #fdeff1; color: #a3122f; }
+  .banner .act { margin-left: auto; border: 0; background: none; color: #18A058; cursor: pointer; font-size: 12px; text-decoration: underline; }
+  .field { display: block; margin-bottom: 12px; }
+  .lbl { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: #4b5563; font-size: 12px; }
+  .lbl .grow { flex: 1; }
+  input[type=text], select, textarea {
+    width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff;
+    color: #1f2329; font: inherit; padding: 7px 10px; outline: none;
+  }
+  input[type=text]:focus, select:focus, textarea:focus { border-color: #18A058; }
+  textarea { resize: vertical; min-height: 56px; }
+  .counter { text-align: right; color: #9aa0a6; font-size: 11px; margin-top: 2px; }
+  .chips { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid #e5e7eb; background: #fff; border-radius: 6px; color: #4b5563; font-size: 11px; padding: 3px 8px; cursor: pointer; }
+  .chip:hover { border-color: #18A058; color: #18A058; }
+  .linkbtn { border: 0; background: none; color: #18A058; font-size: 12px; cursor: pointer; padding: 0; }
+  .icon-row { display: flex; align-items: center; gap: 10px; }
+  .icon-box {
+    width: 40px; height: 40px; border-radius: 10px; background: #f2f4f7; display: flex;
+    align-items: center; justify-content: center; overflow: hidden; flex: none;
+  }
+  .icon-box img { width: 28px; height: 28px; object-fit: contain; }
+  .icon-box .letter { font-weight: 600; color: #6b7280; }
+  .hint { color: #9aa0a6; font-size: 11px; }
+  .picker { display: none; margin-top: 8px; border: 1px solid #eef0f3; border-radius: 8px; padding: 8px; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: #eef2f4; }
+  .seg button { border: 0; background: none; border-radius: 6px; padding: 4px 9px; font-size: 11px; color: #4b5563; cursor: pointer; }
+  .seg button.active { background: #fff; color: #18A058; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; max-height: 132px; overflow: auto; }
+  .icon-item {
+    width: 100%; aspect-ratio: 1; border: 1px solid #eef0f3; border-radius: 8px; background: #fff;
+    display: flex; align-items: center; justify-content: center; padding: 6px; cursor: pointer;
+  }
+  .icon-item:hover { border-color: #18A058; }
+  .icon-item img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .foot { display: flex; gap: 10px; padding: 12px 16px 14px; }
+  .btn { flex: 1; border-radius: 8px; border: 1px solid #e5e7eb; background: #f7f8fa; color: #1f2329; font: inherit; padding: 9px 0; cursor: pointer; }
+  .btn.primary { flex: 1.6; border: 0; background: #18A058; color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #149150; }
+  .btn:disabled { opacity: .6; cursor: default; }
+  .empty { color: #9aa0a6; font-size: 11px; padding: 6px 0; }
+  .loading { color: #6b7280; font-size: 12px; padding: 24px 0; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="logo">SP</div>
+    <h1>收藏到 Sun-Panel</h1>
+    <div class="status" id="status"><span class="dot"></span><span id="status-text">连接中…</span></div>
+    <button class="iconbtn" id="open-options" title="打开设置">⚙</button>
+  </div>
+
+  <div class="body" id="body">
+    <div class="loading" id="loading">正在读取当前页面…</div>
+
+    <div id="content" style="display:none">
+      <div class="banner" id="banner"></div>
+
+      <label class="field">
+        <span class="lbl"><span>分组</span><span class="grow"></span><button class="linkbtn" id="new-group">＋ 新建分组</button></span>
+        <select id="group"></select>
+      </label>
+
+      <label class="field">
+        <span class="lbl">标题</span>
+        <input type="text" id="title" maxlength="20" spellcheck="false" />
+        <div class="counter" id="title-counter">0/20</div>
+        <div class="chips">
+          <button class="chip" id="chip-page">提取标题</button>
+          <button class="chip" id="chip-prefix">域名前缀</button>
+          <button class="chip" id="chip-host">域名</button>
+        </div>
+      </label>
+
+      <label class="field">
+        <span class="lbl">地址</span>
+        <input type="text" id="url" spellcheck="false" />
+      </label>
+
+      <div class="field">
+        <div class="lbl"><span>图标</span><span class="grow"></span><button class="linkbtn" id="icon-open">选图标 / 搜索图标</button></div>
+        <div class="icon-row">
+          <div class="icon-box" id="icon-box"></div>
+          <span class="hint" id="icon-hint"></span>
+        </div>
+        <div class="picker" id="picker"></div>
+      </div>
+
+      <label class="field">
+        <span class="lbl">备注</span>
+        <textarea id="desc" maxlength="100" placeholder="备注（可选，100 字以内）"></textarea>
+      </label>
+    </div>
+  </div>
+
+  <div class="foot">
+    <button class="btn" id="cancel">取消</button>
+    <button class="btn primary" id="save" disabled>保存到面板</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# 打包产物
+*.zip
+*.crx
+*.pem
+
+# 依赖与临时文件
+node_modules/
+package-lock.json
+test/
+.tmp/
+*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini

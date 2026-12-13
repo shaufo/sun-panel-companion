@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sun-Panel 伴侣 · 设置</title>
+<style>
+  :root {
+    --bg: #f4f7f8; --panel: #ffffff; --fg: #1f2a30; --muted: #7a878e; --line: rgba(15,40,50,.10);
+    --field: #f7f9fa; --accent: #18A058; --accent-ink: #ffffff; --soft: rgba(24,160,88,.09);
+    --warn: #b06a00; --warn-bg: #fff7e8; --err: #b3253f; --err-bg: #fdecef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b2124; --panel: #232a2e; --fg: #e6edf1; --muted: #8e9aa2; --line: rgba(255,255,255,.09);
+      --field: rgba(255,255,255,.05); --accent: #36AD6A; --accent-ink: #0d1417; --soft: rgba(54,173,106,.14);
+      --warn: #f0c07a; --warn-bg: rgba(240,160,32,.14); --err: #f19aa9; --err-bg: rgba(208,48,80,.16);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px 60px; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.6;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .hero { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
+  .logo {
+    width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+    background: linear-gradient(135deg,#18A058,#36AD6A); color: #fff; font-weight: 700;
+  }
+  .hero h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .hero p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 18px 20px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 4px; font-weight: 650; }
+  .card .sub { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+  .kv { display: grid; grid-template-columns: 88px 1fr; gap: 6px 10px; font-size: 13px; margin-bottom: 14px; }
+  .kv .k { color: var(--muted); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  label.field { display: block; font-size: 12px; color: var(--muted); }
+  label.field span.lbl { display: block; margin-bottom: 6px; }
+  input[type=text], select {
+    width: 100%; padding: 9px 11px; border-radius: 10px; font: inherit; font-size: 13px;
+    border: 1px solid var(--line); background: var(--field); color: inherit; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  .btn {
+    border: 0; border-radius: 11px; padding: 9px 16px; font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; background: var(--field); color: var(--fg); border: 1px solid var(--line);
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.05); color: var(--accent-ink); }
+  .btn.danger { color: var(--err); }
+  .btn.danger:hover { border-color: var(--err); color: var(--err); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+  .switch:last-child { border-bottom: 0; }
+  .switch .txt { font-size: 13px; }
+  .switch .desc { font-size: 11px; color: var(--muted); }
+  .toggle { width: 42px; height: 24px; border-radius: 999px; background: rgba(140,150,155,.35); position: relative; cursor: pointer; flex: 0 0 auto; transition: background .15s; border: 0; }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .toggle.on { background: var(--accent); }
+  .toggle.on::after { transform: translateX(18px); }
+  .tree { display: flex; flex-direction: column; gap: 10px; }
+  .root { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .root .title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .root .folders { margin: 8px 0 0 24px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; }
+  .msg { margin-top: 12px; font-size: 12px; padding: 10px 12px; border-radius: 10px; display: none; white-space: pre-wrap; }
+  .msg.ok { display: block; background: var(--soft); color: var(--accent); }
+  .msg.warn { display: block; background: var(--warn-bg); color: var(--warn); }
+  .msg.err { display: block; background: var(--err-bg); color: var(--err); }
+  .panels { display: flex; flex-direction: column; gap: 8px; }
+  .panel-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+  .panel-row .host { flex: 1; word-break: break-all; }
+  .panel-row .tag { font-size: 11px; color: var(--accent); background: var(--soft); padding: 2px 8px; border-radius: 999px; }
+  .tips { font-size: 12px; color: var(--muted); line-height: 1.8; }
+  code { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
+  .hr { height: 1px; background: var(--line); margin: 16px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="logo">SP</div>
+    <div>
+      <h1>Sun-Panel 伴侣</h1>
+      <p>用面板官方的 OpenAPI 收藏网页，适配 Sun-Panel v1.7 及以上（含 v2）</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>面板连接</h2>
+    <div class="sub">面板地址 + OpenAPI token 直连。打开面板页时，扩展也会尝试从页面里自动识别 token 帮你连上。</div>
+    <div class="kv" id="conn-info"></div>
+    <div class="actions">
+      <button class="btn" id="recheck">重新检测连接</button>
+      <button class="btn" id="open-panel">打开面板</button>
+      <button class="btn danger" id="unpair">断开连接</button>
+    </div>
+
+    <div class="hr"></div>
+    <h2>Token 登录</h2>
+    <div class="sub">
+      token 在面板「系统应用 → 设置 → OpenAPI」里，点「隐藏」按钮就能看到明文。可以粘整段
+      <code>57myacu...3b9n9e</code>、带引号的字符串，或 <code>{&quot;data&quot;:{&quot;token&quot;:&quot;...&quot;}}</code> 这样的 JSON，扩展会自动洗成裸值。
+    </div>
+    <div class="grid">
+      <label class="field"><span class="lbl">面板地址</span><input type="text" id="t-host" placeholder="http://192.168.1.5" spellcheck="false" /></label>
+      <label class="field" style="grid-column:1/-1"><span class="lbl">OpenAPI token</span><input type="text" id="t-token" placeholder="粘贴面板 OpenAPI token" spellcheck="false" /></label>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="pair-token">用 Token 连接</button>
+      <button class="btn" id="grab-token">从面板设置读取（需已登录）</button>
+    </div>
+    <div class="sub" style="margin-top:8px">
+      面板地址填根地址即可（<code>http://192.168.1.5</code>），把 <code>/openapi/v1</code> 一起粘进来也没关系，扩展会自动截掉。
+    </div>
+    <div class="msg" id="conn-msg"></div>
+
+    <div id="panels-wrap" style="display:none;margin-top:16px">
+      <div class="sub" style="margin-bottom:8px">已配对的面板（点击切换当前面板）</div>
+      <div class="panels" id="panels"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>收藏偏好</h2>
+    <div class="sub">影响 Alt+S 快捷收藏与浮层里的默认值。</div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">默认收录根域名</div>
+        <div class="desc">导航类站点收 https://example.com/，专题页可随时在浮层或弹窗里切成完整地址</div>
+      </div>
+      <button class="toggle" data-key="useRootDomain"></button>
+    </div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">让面板把图标存到本地</div>
+        <div class="desc">收藏时带 <code>isSaveIcon</code>，面板会把 favicon 下载到自己的图库，离线也不破图</div>
+      </div>
+      <button class="toggle" data-key="saveIcon"></button>
+    </div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">浏览器代传图标到面板图库</div>
+        <div class="desc">面板拉不到外网图（YouTube、GitHub 常见）会整条建卡失败。开启后由浏览器下载图片并传进面板 <code>图库</code>，卡片改用图库地址；需要面板至少开着登录过一次</div>
+      </div>
+      <button class="toggle" data-key="iconUpload"></button>
+    </div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">拦截重复地址</div>
+        <div class="desc">收藏前先查面板里有没有同一个站点，有就在提示里给出所在分组</div>
+      </div>
+      <button class="toggle" data-key="dedupeSkip"></button>
+    </div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">用面板标签页补做去重</div>
+        <div class="desc">OpenAPI 没有「列出全部卡片」的接口，面板页面开着时会顺手读一遍页面上的卡片做补充检查</div>
+      </div>
+      <button class="toggle" data-key="domIndex"></button>
+    </div>
+
+    <div class="grid" style="margin-top:16px">
+      <label class="field"><span class="lbl">默认分组</span><select id="nav-group"></select></label>
+      <label class="field"><span class="lbl">兜底分组（上面留空时用它）</span><select id="default-group"></select></label>
+    </div>
+    <div class="actions"><button class="btn primary" id="save-prefs">保存偏好</button></div>
+    <div class="msg" id="prefs-msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>新标签页</h2>
+    <div class="sub">把 Sun-Panel 变成浏览器新标签页：打开新标签直接进面板，主地址连不上自动换备用地址。</div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">用 Sun-Panel 接管新标签页</div>
+        <div class="desc">关掉后新标签页只显示一张说明卡，想彻底回到 Chrome 默认页需要卸载扩展（Chrome 的接管声明无法在运行时撤销）</div>
+      </div>
+      <button class="toggle" data-key="newTabEnabled"></button>
+    </div>
+
+    <div class="switch">
+      <div>
+        <div class="txt">内嵌显示（iframe）</div>
+        <div class="desc">关＝跳转到面板（地址栏显示面板地址，最稳）；开＝在新标签页里嵌一个全屏 iframe，外观更像原生新标签页</div>
+      </div>
+      <button class="toggle" data-key="newTabFrame"></button>
+    </div>
+
+    <div class="grid" style="margin-top:16px">
+      <label class="field"><span class="lbl">主地址（局域网优先）</span><input type="text" id="nt-primary" placeholder="http://192.168.1.5" spellcheck="false" /></label>
+      <label class="field"><span class="lbl">备用地址（外网 / 域名，可留空）</span><input type="text" id="nt-backup" placeholder="https://panel.example.com" spellcheck="false" /></label>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="save-newtab">保存新标签页设置</button>
+      <button class="btn" id="test-newtab">测试地址可达性</button>
+      <button class="btn" id="copy-panel">复制面板地址</button>
+      <button class="btn" id="open-newtab">打开一个新标签页看看</button>
+    </div>
+    <div class="msg" id="newtab-msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>同步浏览器书签</h2>
+    <div class="sub">按「书签栏 / 其他书签 / 移动设备书签」分目录导入；子文件夹会成为同名分组，已存在的站点自动跳过。统一按域名收录（网站导航）。</div>
+    <div class="tree" id="tree"></div>
+    <div class="actions">
+      <button class="btn primary" id="sync">开始同步</button>
+      <button class="btn" id="reload-tree">刷新书签列表</button>
+    </div>
+    <div class="msg" id="sync-msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>说明与限制</h2>
+    <div class="tips">
+      · 点扩展图标＝在当前页直接开收藏浮层；<code>Alt+S</code> 一键收藏当前页到默认分组；右键菜单可以「收藏到指定分组」。<br />
+      · 全程走 Sun-Panel 官方 OpenAPI（<code>/openapi/v1/item/create</code> 等），不带账号密码；只有「图标代传图库」用到面板内部上传接口。<br />
+      · OpenAPI 不提供删除卡片、列全部卡片、设置打开方式/文字图标的接口，所以这些能力扩展做不到；需要时请到面板里操作。<br />
+      · 只保留「网站导航」一种收藏形态：统一收域名，按域名去重。<br />
+      · 扩展不收集任何数据，也没有中转服务器，请求只发向你自己的面板。
+    </div>
+  </div>
+</div>
+<script src="options.js"></script>
+</body>
+</html>

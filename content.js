@@ -27,6 +27,8 @@
   /* ------------------------------ token 读取 ------------------------------ */
 
   const TOKEN_RE = /^[a-z0-9]{24,64}$/i;
+  /* 面板登录态可能是 JWT（含 . - _），比 OpenAPI token 宽松 */
+  const LOOSE_RE = /^[A-Za-z0-9._~+/=-]{12,512}$/;
   const KEY_RE = /token|openapi|auth/i;
 
   function collectFrom(storage) {
@@ -79,64 +81,221 @@
     const all = []
       .concat(collectFrom(window.localStorage))
       .concat(collectFrom(window.sessionStorage));
+    const login = loginToken();
+    if (login) all.unshift(login);
     return Array.from(new Set(all)).slice(0, 16);
   }
 
-  /* 面板登录态（不是 OpenAPI token）：用来调 /api/file/uploadImg 把图标存进面板图库 */
+  /* 面板登录态（不是 OpenAPI token）：用来调 /api/openApi/getTokenStatusInfo、/api/file/uploadImg */
   function loginToken() {
     try {
-      const raw = window.localStorage.getItem('AUTH_TOKEN');
-      if (!raw) return '';
-      let parsed = raw;
-      try {
-        parsed = JSON.parse(raw);
-      } catch (err) {
-        parsed = raw;
+      const sources = [window.localStorage.getItem('AUTH_TOKEN'), window.sessionStorage.getItem('AUTH_TOKEN')];
+      for (const raw of sources) {
+        if (!raw) continue;
+        let parsed = raw;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (err) {
+          parsed = raw;
+        }
+        const pick = (node, depth) => {
+          if (!node || depth > 4) return '';
+          if (typeof node === 'string') {
+            const v = node.trim().replace(/^Bearer\s+/i, '');
+            return LOOSE_RE.test(v) ? v : '';
+          }
+          if (typeof node !== 'object') return '';
+          for (const key of ['token', 'accessToken', 'access_token', 'authToken']) {
+            if (typeof node[key] === 'string') {
+              const v = node[key].trim().replace(/^Bearer\s+/i, '');
+              if (LOOSE_RE.test(v)) return v;
+            }
+          }
+          for (const key of Object.keys(node)) {
+            const hit = pick(node[key], depth + 1);
+            if (hit) return hit;
+          }
+          return '';
+        };
+        const hit = pick(parsed, 0);
+        if (hit) return hit;
       }
-      const pick = (node, depth) => {
-        if (!node || depth > 4) return '';
-        if (typeof node === 'string') return TOKEN_RE.test(node) ? node : '';
-        if (typeof node !== 'object') return '';
-        for (const key of ['token', 'accessToken', 'access_token']) {
-          if (typeof node[key] === 'string' && TOKEN_RE.test(node[key])) return node[key];
-        }
-        for (const key of Object.keys(node)) {
-          const hit = pick(node[key], depth + 1);
-          if (hit) return hit;
-        }
-        return '';
-      };
-      return pick(parsed, 0);
+      return '';
     } catch (err) {
       return '';
     }
   }
 
+  /* 兜底：面板把 token 藏在「显示」按钮后，脚本点一下读文本，再点回去收回 */
+  async function tokenFromSettingsDom() {
+    const bodyText = (document.body && (document.body.innerText || document.body.textContent)) || '';
+    if (!/openapi/i.test(bodyText)) return '';
+    const candidates = Array.from(document.querySelectorAll('button, [role="button"]')).filter((el) => {
+      const t = (el.textContent || '').trim();
+      return /^(显示|查看|show|reveal)$/i.test(t);
+    });
+    for (const btn of candidates) {
+      let box = btn.parentElement;
+      for (let i = 0; i < 4 && box; i++, box = box.parentElement) {
+        const text = box.textContent || '';
+        if (/token/i.test(text) && text.length < 400) break;
+      }
+      if (!box) continue;
+      try {
+        btn.click();
+        await new Promise((r) => setTimeout(r, 180));
+        // 逐个子节点取文本，避免把「Token」标签和值粘成一个长串
+        const texts = [];
+        box.querySelectorAll('*').forEach((el) => {
+          if (!el.children.length) texts.push(el.textContent || '');
+        });
+        const found = texts
+          .flatMap((t) => t.match(/[A-Za-z0-9._~+/=-]{16,256}/g) || [])
+          .filter((s) => /[A-Za-z]/.test(s) && /\d/.test(s) && !/^[*]+$/.test(s) && !/^(token|openapi)$/i.test(s))
+          .sort((a, b) => b.length - a.length);
+        btn.click(); // 恢复隐藏
+        if (found.length) return found[0];
+      } catch (err) {
+        /* 读不到就继续下一个 */
+      }
+    }
+    return '';
+  }
+
   /* 面板「设置 → OpenAPI」里的真实 token：登录态下可以直接读 */
   async function openApiFromPanel() {
     if (!looksLikePanel()) return { ok: false, error: 'not-panel' };
-    const token = loginToken();
-    if (!token) return { ok: false, error: 'no-login-token' };
-    try {
-      const res = await fetch(location.origin + '/api/openApi/getTokenStatusInfo', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: '{}'
-      });
-      const data = await res.json();
-      if (data && data.code === 0 && data.data && data.data.token) {
-        return {
-          ok: true,
-          token: data.data.token,
-          enabled: Boolean(data.data.status),
-          address: location.origin + '/openapi/v1'
-        };
-      }
-      return { ok: false, error: (data && data.msg) || 'openapi token unavailable', code: data && data.code };
-    } catch (err) {
-      return { ok: false, error: (err && err.message) || String(err) };
+    const url = location.origin + '/api/openApi/getTokenStatusInfo';
+    const values = authValues();
+    const diag = {
+      authToken: hasKey(window.localStorage, 'AUTH_TOKEN') ? 'localStorage' : hasKey(window.sessionStorage, 'AUTH_TOKEN') ? 'sessionStorage' : 'none',
+      values: values.length,
+      tried: []
+    };
+
+    // 面板内部接口认的是 token 头（实测 Authorization: Bearer 会被判「not logged in yet」）
+    const attempts = [];
+    for (const v of values.slice(0, 2)) {
+      attempts.push({ label: 'token-header', headers: { token: v } });
+      attempts.push({ label: 'bearer', headers: { Authorization: 'Bearer ' + v } });
     }
+    attempts.push({ label: 'cookie', headers: {} });
+
+    for (const attempt of attempts) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          credentials: 'include',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, attempt.headers),
+          body: '{}'
+        });
+        let data = null;
+        try {
+          data = await res.json();
+        } catch (err) {
+          diag.tried.push(attempt.label + ':http' + res.status);
+          continue;
+        }
+        if (data && data.code === 0 && data.data && data.data.token) {
+          return {
+            ok: true,
+            token: data.data.token,
+            enabled: Boolean(data.data.status),
+            address: location.origin + '/openapi/v1',
+            via: attempt.label
+          };
+        }
+        const code = data && data.code !== undefined ? data.code : 'http' + res.status;
+        diag.tried.push(attempt.label + ':' + code);
+        if (res.status === 404) {
+          diag.tried.push('route-missing');
+          break;
+        }
+      } catch (err) {
+        diag.tried.push(attempt.label + ':err');
+      }
+    }
+
+    // 接口拿不到时，若用户正开着面板的 OpenAPI 设置页，就从页面「显示」后的明文里读
+    const domToken = await tokenFromSettingsDom();
+    if (domToken) {
+      return {
+        ok: true,
+        token: domToken,
+        enabled: true,
+        address: location.origin + '/openapi/v1',
+        via: 'settings-dom'
+      };
+    }
+    return {
+      ok: false,
+      error: '读不到 OpenAPI token（登录态来源 ' + diag.authToken + '，尝试结果 ' + (diag.tried.join(' / ') || '无') + '）',
+      diag
+    };
+  }
+
+  function hasKey(storage, key) {
+    try {
+      return Boolean(storage && storage.getItem(key));
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* 登录态可能是明文/JWT、也可能被 JSON 再包一层，全部摊平成候选 */
+  function authValues() {
+    const out = [];
+    const push = (v) => {
+      if (!v) return;
+      let value = String(v).trim().replace(/^Bearer\s+/i, '');
+      for (let i = 0; i < 3; i++) {
+        if (!/^[{[]/.test(value)) break;
+        try {
+          const parsed = JSON.parse(value);
+          value = typeof parsed === 'string' ? parsed.trim() : '';
+        } catch (err) {
+          break;
+        }
+        if (!value) break;
+      }
+      if (LOOSE_RE.test(value) && value.length >= 12) out.push(value);
+    };
+    const sources = [window.localStorage, window.sessionStorage];
+    for (const storage of sources) {
+      try {
+        const raw = storage.getItem('AUTH_TOKEN');
+        if (!raw) continue;
+        push(raw);
+        let parsed = null;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (err) {
+          parsed = null;
+        }
+        if (parsed && typeof parsed === 'object') {
+          const walk = (node, depth) => {
+            if (!node || depth > 3) return;
+            if (typeof node === 'string') {
+              push(node);
+              return;
+            }
+            if (typeof node !== 'object') return;
+            for (const key of ['token', 'accessToken', 'access_token', 'authToken', 'value']) {
+              if (typeof node[key] === 'string') push(node[key]);
+            }
+            for (const key of Object.keys(node)) {
+              if (typeof node[key] === 'object') walk(node[key], depth + 1);
+            }
+          };
+          walk(parsed, 0);
+        }
+      } catch (err) {
+        /* 换下一个存储 */
+      }
+    }
+    const login = loginToken();
+    if (login) out.unshift(login);
+    return Array.from(new Set(out)).slice(0, 6);
   }
 
   function looksLikePanel() {

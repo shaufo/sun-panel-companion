@@ -202,13 +202,24 @@ async function pairPanel({ host, token }) {
   return { panel, groups };
 }
 
+/* 给标签页发消息；扩展刚重载过时旧标签页没有 content script，顺手补装一次 */
+async function sendToTab(tabId, msg) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, msg);
+  } catch (err) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return await chrome.tabs.sendMessage(tabId, msg);
+    } catch (err2) {
+      return null;
+    }
+  }
+}
+
 /* 从已登录的面板页读「设置 → OpenAPI」里的真 token（content 调 /api/openApi/getTokenStatusInfo） */
 async function readOpenApiFromTab(tabId) {
-  try {
-    return await chrome.tabs.sendMessage(tabId, { type: 'readOpenApi' });
-  } catch (err) {
-    return null;
-  }
+  return sendToTab(tabId, { type: 'readOpenApi' });
 }
 
 async function pairFromLogin(host) {
@@ -225,15 +236,30 @@ async function pairFromLogin(host) {
   });
   if (!tabs.length) return { ok: false, error: '请先在浏览器里打开并登录面板，再点一次', code: -12 };
 
+  let reason = '';
+  let unreachable = 0;
   for (const tab of tabs) {
     const res = await readOpenApiFromTab(tab.id);
-    if (res && res.ok && res.token) {
+    if (!res) {
+      unreachable += 1;
+      continue;
+    }
+    if (res.ok && res.token) {
       const out = await pairPanel({ host: origin, token: res.token });
       await flashBadge('✓');
       return { ok: true, host: origin, panel: out.panel, groups: out.groups, address: res.address, enabled: res.enabled };
     }
+    if (res.error && res.error !== 'not-panel') reason = res.error;
   }
-  return { ok: false, error: '没读到 OpenAPI token：确认面板已登录、且「系统应用 → 设置 → OpenAPI」已启用', code: -12 };
+  return {
+    ok: false,
+    error: unreachable === tabs.length
+      ? '面板标签页里还没装上扩展脚本，刷新一下面板页再试一次'
+      : reason
+        ? '没读到 OpenAPI token：' + reason
+        : '没读到 OpenAPI token：确认面板已登录、且「系统应用 → 设置 → OpenAPI」已启用',
+    code: -12
+  };
 }
 
 async function pairFromAnyPanel() {
@@ -241,7 +267,10 @@ async function pairFromAnyPanel() {
   let lastError = '没有找到已登录的面板标签页';
   for (const tab of tabs) {
     const res = await readOpenApiFromTab(tab.id);
-    if (!res || !res.ok || !res.token) continue;
+    if (!res || !res.ok || !res.token) {
+      if (res && res.error && res.error !== 'not-panel') lastError = res.error;
+      continue;
+    }
     try {
       const origin = new URL(tab.url).origin;
       const out = await pairPanel({ host: origin, token: res.token });
@@ -276,9 +305,9 @@ async function grabTokenFromTab(host) {
 
   const tried = [];
   for (const tab of matched) {
-    let res;
+    let res = null;
     try {
-      res = await chrome.tabs.sendMessage(tab.id, { type: 'readToken' });
+      res = await sendToTab(tab.id, { type: 'readToken' });
     } catch (err) {
       continue;
     }

@@ -34,6 +34,26 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 | 主题 / 语言 / 圆角同步 | ❌ | 面板 v2 的这些设置不走 OpenAPI，扩展无法读取 |
 | 小窗打开、文字图标、自定义背景色 | ❌ | 这些字段在 OpenAPI 里没有对应参数，需要到面板里改 |
 
+## v2.6.3 更新
+
+- 修「面板标签页开着却提示没读到 token」：扩展重载后，之前就打开的标签页里没有 content script，消息发过去是空的
+- 现在后台发现标签页里没脚本，会用 `chrome.scripting.executeScript` 自动补装一次再读，不用手动刷新面板页（新增 `scripting` 权限）
+- 连补装都失败时，状态栏会直接提示「刷新一下面板页再试一次」，不再给含糊的「确认面板已登录」
+
+## v2.6.2 更新
+
+- 找到自动读取失败的真原因：面板内部接口 `/api/openApi/*` 认的是 **`token` 请求头**，不是 `Authorization: Bearer`。用 Bearer 一律回 `{"code":1000,"msg":"not logged in yet"}`
+- 另一处：面板登录态是 `UUID + hash` 的 69 位字符串（带连字符），旧版只认 24–64 位纯字母数字，会整条丢弃
+- 现在按 `token` 头优先、`Bearer` 次之、cookie 兜底依次尝试，登录态明文 / JSON 包裹 / JWT / UUID 四种形态都能识别
+- 已用真实面板验证：`POST /api/openApi/getTokenStatusInfo` 带头 `token: <登录态>` 返回 `{"code":0,"data":{"token":"57my…9e","status":true}}`
+
+## v2.6.1 更新
+
+- 查清面板那个 token 的「显示 / 隐藏」只是前端掩码：接口返回的是明文，界面上默认拿 40 个星号盖住，所以扩展读接口本身没问题
+- 修登录态识别：面板登录态可能是 JWT（带 `.` `-` `_`），旧版只认 24–64 位纯字母数字，导致「有登录态但读不到」；现在按 JWT 格式宽松识别，也支持 `sessionStorage` 和 `Bearer ` 前缀
+- 加一层兜底：内部接口仍读不到时，如果用户正开着「系统应用 → 设置 → OpenAPI」页面，扩展会自己点一下「显示」读出明文 token，再点回去恢复隐藏状态
+- 失败时把面板返回的原因（例如 `not logged in yet`）带到状态栏，不再只显示「没读到 token」
+
 ## v2.6.0 更新
 
 - 面板已登录时零配置：扩展直接读面板「设置 → OpenAPI」里的 token（`POST /api/openApi/getTokenStatusInfo`，带面板登录态），地址用当前面板 origin 自动拼 `/openapi/v1`
@@ -62,7 +82,7 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 
 ## 安装
 
-1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.6.0.zip` 并解压（也可以直接 `git clone` 本仓库）
+1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.6.3.zip` 并解压（也可以直接 `git clone` 本仓库）
 2. 打开 `chrome://extensions`，右上角开启「开发者模式」
 3. 点「加载已解压的扩展程序」，选解压出来的 `sun-panel-companion` 目录
 
@@ -87,6 +107,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 - 地址里带着 `/openapi/v1` 一起粘进来没关系，扩展会自动截掉
 - token 粘整段 `{"data":{"token":"..."}}`、带引号的字符串、`Bearer xxx`、`token=xxx` 都能识别
 - 不想手动找 token，可以在设置页点「从面板设置读取（需已登录）」：先直接读面板 OpenAPI 设置，读不到再回退到「扫标签页候选值 + `/openapi/v1/version` 逐个验证」
+- 面板设置页里 token 默认是 40 个星号（纯前端掩码）；如果自动读接口失败且你正停在这个设置页，扩展会替你点「显示」取明文，再点回去隐藏
 - 面板页开着的时候，扩展也会自己尝试配对，成功后图标上闪一下 ✓
 
 ## 日常用法
@@ -152,7 +173,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 ```
 sun-panel-companion/
-├── manifest.json      MV3 清单，v2.6.0（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
+├── manifest.json      MV3 清单，v2.6.3（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
 ├── background.js      OpenAPI 客户端、配对、去重、图标搜索、地址探测、书签同步、菜单与命令
 ├── content.js         token 扫描与自动配对、面板卡片索引、右键「收藏到指定分组」浮层、页面图标清单
 ├── popup.html/js      工具栏弹窗（锚在图标下）：状态栏、分组/标题/地址/图标/备注、保存

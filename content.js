@@ -566,6 +566,7 @@
         font: inherit; font-size: 11px; padding: 4px 8px; border-radius: 7px; cursor: pointer;
       }
       .chip:hover { color: #18A058; border-color: #18A058; }
+      .chip.active { color: #18A058; border-color: #18A058; background: ${dark ? 'rgba(24,160,88,.16)' : 'rgba(24,160,88,.08)'}; }
       .row > input[type=text] { flex: 1; min-width: 0; }
       .seg.small button { padding: 4px 9px; font-size: 11px; }
       .btn.small { flex: 0 0 auto; padding: 8px 14px; font-size: 12px; border-radius: 9px; }
@@ -706,7 +707,28 @@
       titleCounter.textContent = titleInput.value.length + '/20';
     }
 
-    const urlInput = el('input', { type: 'text', value: rootUrl(source.url), spellcheck: 'false' });
+    const originalUrl = source.url || location.href;
+    const urlInput = el('input', { type: 'text', value: rootUrl(originalUrl), spellcheck: 'false' });
+    const urlChips = el('div', { class: 'chips' }, [
+      el('button', { class: 'chip', text: '原地址', onClick: () => { urlInput.value = originalUrl; syncUrlChips(); urlInput.focus(); } }),
+      el('button', { class: 'chip', text: '主域名', onClick: () => { urlInput.value = rootUrl(originalUrl); syncUrlChips(); urlInput.focus(); } })
+    ]);
+    function isRootAddress(url) {
+      try {
+        const u = new URL(url);
+        return !u.pathname.replace(/\/+$/, '') && !u.search && !u.hash;
+      } catch (err) {
+        return true;
+      }
+    }
+    function syncUrlChips() {
+      const value = urlInput.value.trim();
+      const chips = urlChips.children;
+      if (chips[0]) chips[0].classList.toggle('active', value === originalUrl);
+      if (chips[1]) chips[1].classList.toggle('active', value === rootUrl(originalUrl));
+    }
+    urlInput.addEventListener('input', syncUrlChips);
+    syncUrlChips();
 
     /* 图标：站点图标 / 搜索图标 / 图片链接 / 不要图标 */
     let iconUrl = pageIconUrl();
@@ -861,7 +883,7 @@
         groupSelect
       ]),
       el('label', { class: 'field' }, [el('span', { text: '标题' }), titleInput, titleCounter, titleChips]),
-      el('label', { class: 'field' }, [el('span', { text: '地址' }), urlInput]),
+      el('label', { class: 'field' }, [el('span', { text: '地址' }), urlInput, urlChips]),
       el('div', { class: 'field' }, [
         el('div', { class: 'row' }, [
           el('span', { text: '图标' }),
@@ -939,7 +961,7 @@
         url,
         description: descInput.value.trim(),
         groupId: Number(groupSelect.value) || null,
-        rootOnly: true,
+        rootOnly: isRootAddress(url),
         iconUrl,
         iconSave,
         skipDedupe: Boolean(force)

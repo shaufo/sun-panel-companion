@@ -42,6 +42,7 @@
   .chips { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
   .chip { border: 1px solid #e5e7eb; background: #fff; border-radius: 6px; color: #4b5563; font-size: 11px; padding: 3px 8px; cursor: pointer; }
   .chip:hover { border-color: #18A058; color: #18A058; }
+  .chip.active { border-color: #18A058; color: #18A058; background: #eef7f1; }
   .linkbtn { border: 0; background: none; color: #18A058; font-size: 12px; cursor: pointer; padding: 0; }
   .icon-row { display: flex; align-items: center; gap: 10px; }
   .icon-box {
@@ -104,6 +105,10 @@
       <label class="field">
         <span class="lbl">地址</span>
         <input type="text" id="url" spellcheck="false" />
+        <div class="chips">
+          <button class="chip" id="chip-url-full">原地址</button>
+          <button class="chip" id="chip-url-root">主域名</button>
+        </div>
       </label>
 
       <div class="field">

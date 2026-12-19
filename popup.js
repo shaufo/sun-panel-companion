@@ -39,6 +39,16 @@
       return url;
     }
   }
+  // 地址是不是就只有域名根（没有路径、参数和锚点）
+  function isRootUrl(url) {
+    try {
+      const u = new URL(url);
+      if (!/^https?:$/.test(u.protocol)) return true;
+      return !u.pathname.replace(/\/+$/, '') && !u.search && !u.hash;
+    } catch (err) {
+      return true;
+    }
+  }
   function hostOf(url) {
     try {
       return new URL(url).hostname;
@@ -358,6 +368,29 @@
   $('chip-prefix').onclick = () => setTitle(prefixOf(tab ? tab.url : ''));
   $('chip-host').onclick = () => setTitle(hostOf(tab ? tab.url : ''));
 
+  // 地址：默认给主域名，可一键切回当前页的完整地址
+  function syncUrlChips() {
+    const value = $('url').value.trim();
+    const full = tab ? tab.url : '';
+    $('chip-url-full').classList.toggle('active', Boolean(full) && value === full);
+    $('chip-url-root').classList.toggle('active', Boolean(full) && value === rootUrl(full));
+  }
+  function setUrl(value) {
+    $('url').value = value;
+    syncUrlChips();
+  }
+  $('chip-url-full').onclick = () => {
+    if (!tab) return;
+    setUrl(tab.url);
+    $('url').focus();
+  };
+  $('chip-url-root').onclick = () => {
+    if (!tab) return;
+    setUrl(rootUrl(tab.url));
+    $('url').focus();
+  };
+  $('url').oninput = syncUrlChips;
+
   function renderNewGroup() {
     $('new-group').onclick = () => {
       if ($('new-group-form')) return;
@@ -402,7 +435,7 @@
       url,
       description: $('desc').value.trim(),
       groupId: Number($('group').value) || null,
-      rootOnly: true,
+      rootOnly: isRootUrl(url),
       iconUrl,
       iconSave,
       skipDedupe: Boolean(force)
@@ -444,6 +477,7 @@
     }
 
     $('url').value = rootUrl(tab.url);
+    syncUrlChips();
     renderTitle(cleanTitle(tab.title, tab.url));
     renderNewGroup();
 

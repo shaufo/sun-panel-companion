@@ -546,12 +546,39 @@ async function createItem(input, panel) {
   else if (wantSaveIcon && payload.iconUrl) payload.isSaveIcon = true;
 
   try {
-    await panelApi('/item/create', payload, target);
+    // 让面板自己去拉图标时可能卡很久（面板连不上目标站点时会一直等），别让整条保存熬满 15 秒才报超时
+    await panelApi('/item/create', payload, target, payload.isSaveIcon ? 8000 : 15000);
   } catch (err) {
-    // 面板拉不动图标时会把整条创建打回，这里退一步只存外链，卡片至少能建上
-    if (payload.isSaveIcon && /icon/i.test(err.message || '')) {
+    const timedOut = Boolean(err && err.code === -2 && /超时/.test(err.message || ''));
+    // 面板拉不动图标时会把整条创建打回/卡住，这里退一步只存外链，卡片至少能建上
+    if (payload.isSaveIcon && (timedOut || /icon/i.test(err.message || ''))) {
       delete payload.isSaveIcon;
-      await panelApi('/item/create', payload, target);
+      try {
+        await panelApi('/item/create', payload, target);
+      } catch (err2) {
+        // 第一次超时但面板其实已经建好了：唯一标识重复（或再超时）时回查一次确认
+        if (err2 && (err2.code === 1202 || (timedOut && err2.code === -2))) {
+          let hit = null;
+          try {
+            hit = await findItemByOnlyName(target, onlyName);
+          } catch (err3) {
+            hit = null;
+          }
+          if (hit) {
+            groupCache.at = 0;
+            return {
+              host: trimHost(target.host),
+              groupId,
+              onlyName,
+              url,
+              title,
+              iconUrl: hit.iconUrl || payload.iconUrl,
+              iconUploaded: false
+            };
+          }
+        }
+        throw err2;
+      }
     } else {
       throw err;
     }
@@ -655,6 +682,49 @@ function iconForm(blob, name) {
   return form;
 }
 
+/* 带超时的图标下载：面板图库代传前先把图标拿到手，目标站点卡住时不能无限等 */
+async function fetchIconBlob(url, timeout = 6000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: controller.signal });
+    if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType && !contentType.startsWith('image/')) return null;
+    const blob = await res.blob();
+    if (!blob || !blob.size || blob.size > 3 * 1024 * 1024) return null;
+    return blob;
+  } catch (err) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function postIconToGallery(host, blob, name, headers, timeout = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const r = await fetch(host + '/api/file/uploadImg', {
+      method: 'POST',
+      body: iconForm(blob, name),
+      headers,
+      signal: controller.signal
+    });
+    let json = null;
+    try {
+      json = await r.json();
+    } catch (err) {
+      json = null;
+    }
+    return json;
+  } catch (err) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function uploadIconToGallery(panel, url) {
   const host = trimHost(panel && panel.host);
   if (!host || !/^https?:\/\//i.test(String(url || ''))) return '';
@@ -664,23 +734,8 @@ async function uploadIconToGallery(panel, url) {
   const loginToken = await loginTokenFor(host);
   if (!loginToken) return '';
 
-  let res;
-  try {
-    res = await fetch(url, { credentials: 'omit', cache: 'no-store' });
-  } catch (err) {
-    return '';
-  }
-  if (!res.ok) return '';
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  if (contentType && !contentType.startsWith('image/')) return '';
-
-  let blob;
-  try {
-    blob = await res.blob();
-  } catch (err) {
-    return '';
-  }
-  if (!blob || !blob.size || blob.size > 3 * 1024 * 1024) return '';
+  const blob = await fetchIconBlob(url);
+  if (!blob) return '';
 
   let name = 'icon';
   try {
@@ -692,18 +747,7 @@ async function uploadIconToGallery(panel, url) {
 
   const attempts = [{ token: loginToken }, { Authorization: 'Bearer ' + loginToken }];
   for (const headers of attempts) {
-    let r;
-    try {
-      r = await fetch(host + '/api/file/uploadImg', { method: 'POST', body: iconForm(blob, name), headers });
-    } catch (err) {
-      continue;
-    }
-    let json = null;
-    try {
-      json = await r.json();
-    } catch (err) {
-      json = null;
-    }
+    const json = await postIconToGallery(host, blob, name, headers);
     if (json && json.code === 0 && json.data && json.data.imageUrl) {
       const imageUrl = String(json.data.imageUrl);
       if (/^https?:\/\//i.test(imageUrl)) return imageUrl;

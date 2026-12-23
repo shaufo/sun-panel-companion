@@ -34,6 +34,13 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 | 主题 / 语言 / 圆角同步 | ❌ | 面板 v2 的这些设置不走 OpenAPI，扩展无法读取 |
 | 小窗打开、文字图标、自定义背景色 | ❌ | 这些字段在 OpenAPI 里没有对应参数，需要到面板里改 |
 
+## v2.6.17 更新
+
+- 修「添加标签时提示请求超时：面板没有响应」：浏览器没能把图标代传进图库时会让面板自己去拉图标，面板连不上目标站点（内网/代理地址）时会卡住整条创建请求
+- 面板拉图标现在只等 8 秒，超时或报图标错误就自动退回「只存外链图标」重建，卡片不再被图标卡死
+- 如果面板其实已经建好只是响应晚回：唯一标识重复时自动回查确认，不再误报超时或重复
+- 浏览器下载图标（6 秒）和上传面板图库（8 秒）都加上超时，避免收藏界面无限等待
+
 ## v2.6.16 更新
 
 - 收藏弹窗和页面内浮层的「地址」框下方新增「原地址 / 主域名」两个按钮：默认仍然收主域名，点「原地址」一键填入当前页完整网址（含路径与参数），再点「主域名」切回
@@ -63,7 +70,7 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 
 ## 安装
 
-1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.6.16.zip` 并解压（也可以直接 `git clone` 本仓库）
+1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.6.17.zip` 并解压（也可以直接 `git clone` 本仓库）
 2. 打开 `chrome://extensions`，右上角开启「开发者模式」
 3. 点「加载已解压的扩展程序」，选解压出来的 `sun-panel-companion` 目录
 
@@ -155,7 +162,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 ```
 sun-panel-companion/
-├── manifest.json      MV3 清单，v2.6.16（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
+├── manifest.json      MV3 清单，v2.6.17（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
 ├── background.js      OpenAPI 客户端、配对、去重、图标搜索、地址探测、书签同步、菜单与命令
 ├── content.js         token 扫描与自动配对、面板卡片索引、右键「收藏到指定分组」浮层、页面图标清单
 ├── popup.html/js      工具栏弹窗（锚在图标下）：状态栏、分组/标题/地址/图标/备注、保存

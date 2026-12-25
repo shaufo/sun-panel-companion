@@ -44,6 +44,7 @@ function renderConn() {
     ['状态', panel ? '已连接' : '未连接'],
     ['面板地址', panel ? panel.host : '—'],
     ['面板版本', panel && panel.version ? 'v' + panel.version : '—'],
+    ['接口版本', panel ? apiVersionText(panel) : '—'],
     ['分组数量', panel ? String((state.groups || []).length) : '—'],
     ['配对时间', panel && panel.pairedAt ? new Date(panel.pairedAt).toLocaleString() : '—']
   ];
@@ -55,6 +56,33 @@ function renderConn() {
     vEl.textContent = v;
     box.appendChild(kEl);
     box.appendChild(vEl);
+  }
+  renderApiBadge(panel);
+}
+
+function apiVersionText(panel) {
+  if (panel.apiVersion === 'v2') return 'OpenAPI V2';
+  if (panel.apiVersion === 'v1') return 'OpenAPI V1（旧版接口）';
+  return 'OpenAPI V1（未探测，面板可能为旧版）';
+}
+
+function renderApiBadge(panel) {
+  const badge = $('api-ver');
+  if (!badge) return;
+  if (!panel) {
+    badge.className = 'api-badge none';
+    badge.textContent = '未登录';
+    badge.title = '尚未连接面板';
+    return;
+  }
+  if (panel.apiVersion === 'v2') {
+    badge.className = 'api-badge v2';
+    badge.textContent = '当前登录：V2 接口';
+    badge.title = '面板 v2.0.3+，正在使用 /openapi/v2 接口';
+  } else {
+    badge.className = 'api-badge v1';
+    badge.textContent = '当前登录：V1 接口';
+    badge.title = panel.apiVersion === 'v1' ? '面板不支持 V2，已回退到 /openapi/v1 接口' : '尚未探测到 V2 支持，当前使用 /openapi/v1 接口';
   }
 }
 

@@ -34,6 +34,12 @@ V2 的接口比 V1 丰富不少（建/改/批改卡片、查卡片、查分组�
 | 主题 / 语言 / 圆角同步 | ❌ | 面板 v2 的这些设置不走 OpenAPI，扩展无法读取 |
 | 小窗打开、文字图标、自定义背景色 | ❌ | OpenAPI V2 已支持写入 `openMethod` / `icon.type=text` / `background`，但扩展界面暂未提供这些设置，需要时到面板里改 |
 
+## v2.7.1 更新
+
+- 设置页「Token 登录」标题旁新增接口徽标：已登录时显示「当前登录：V2 接口」或「当前登录：V1 接口」（鼠标悬停可见说明），未登录显示「未登录」
+- 「面板连接」信息表新增「接口版本」一行，明确标出当前走 OpenAPI V2 还是 V1
+- 配对成功/重新检测/从面板设置读取的提示中同步显示接口版本
+
 ## v2.7.0 更新
 
 - 支持 Sun-Panel **OpenAPI V2**（面板 v2.0.3+）：配对时先试 `/openapi/v2/version`，能用 V2 就自动切到 V2（`GET` 查询 + `POST` 写入，`Authorization: Bearer <token>`），旧面板自动回退 V1，不用手动选版本
@@ -79,7 +85,7 @@ V2 的接口比 V1 丰富不少（建/改/批改卡片、查卡片、查分组�
 
 ## 安装
 
-1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.7.0.zip` 并解压（也可以直接 `git clone` 本仓库）
+1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.7.1.zip` 并解压（也可以直接 `git clone` 本仓库）
 2. 打开 `chrome://extensions`，右上角开启「开发者模式」
 3. 点「加载已解压的扩展程序」，选解压出来的 `sun-panel-companion` 目录
 
@@ -185,7 +191,7 @@ V1 另用到一个**不在 OpenAPI 里**的面板内部接口（浏览器代传�
 
 ```
 sun-panel-companion/
-├── manifest.json      MV3 清单，v2.7.0（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
+├── manifest.json      MV3 清单，v2.7.1（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
 ├── background.js      OpenAPI 客户端、配对、去重、图标搜索、地址探测、书签同步、菜单与命令
 ├── content.js         token 扫描与自动配对、面板卡片索引、右键「收藏到指定分组」浮层、页面图标清单
 ├── popup.html/js      工具栏弹窗（锚在图标下）：状态栏、分组/标题/地址/图标/备注、保存

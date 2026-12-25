@@ -79,6 +79,9 @@
   .panel-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
   .panel-row .host { flex: 1; word-break: break-all; }
   .panel-row .tag { font-size: 11px; color: var(--accent); background: var(--soft); padding: 2px 8px; border-radius: 999px; }
+.api-badge { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px; vertical-align: middle; background: var(--soft); color: var(--accent); }
+.api-badge.v1 { background: var(--warn-bg); color: var(--warn); }
+.api-badge.none { background: var(--soft); color: var(--text-dim, #888); }
   .tips { font-size: 12px; color: var(--muted); line-height: 1.8; }
   code { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
   .hr { height: 1px; background: var(--line); margin: 16px 0; }
@@ -108,7 +111,7 @@
     </div>
 
     <div class="hr"></div>
-    <h2>Token 登录</h2>
+    <h2>Token 登录<span class="api-badge none" id="api-ver">未登录</span></h2>
     <div class="sub">
       token 在面板「系统应用 → 设置 → OpenAPI」里，点「隐藏」按钮就能看到明文（面板 v2.0.3+ 这里的 V2 token 同样可用，扩展会自动识别）。可以粘整段
       <code>57myacu...3b9n9e</code>、带引号的字符串，或 <code>{&quot;data&quot;:{&quot;token&quot;:&quot;...&quot;}}</code> 这样的 JSON，扩展会自动洗成裸值。

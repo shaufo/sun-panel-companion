@@ -93,7 +93,7 @@
     <div class="logo"></div>
     <div>
       <h1>Sun-Panel 伴侣</h1>
-      <p>用面板官方的 OpenAPI 收藏网页，适配 Sun-Panel v1.7 及以上（含 v2）</p>
+      <p>用面板官方的 OpenAPI 收藏网页，适配 Sun-Panel v1.7 及以上（含 v2）；面板 v2.0.3+ 自动使用 OpenAPI V2</p>
     </div>
   </div>
 
@@ -110,7 +110,7 @@
     <div class="hr"></div>
     <h2>Token 登录</h2>
     <div class="sub">
-      token 在面板「系统应用 → 设置 → OpenAPI」里，点「隐藏」按钮就能看到明文。可以粘整段
+      token 在面板「系统应用 → 设置 → OpenAPI」里，点「隐藏」按钮就能看到明文（面板 v2.0.3+ 这里的 V2 token 同样可用，扩展会自动识别）。可以粘整段
       <code>57myacu...3b9n9e</code>、带引号的字符串，或 <code>{&quot;data&quot;:{&quot;token&quot;:&quot;...&quot;}}</code> 这样的 JSON，扩展会自动洗成裸值。
     </div>
     <div class="grid">
@@ -122,7 +122,7 @@
       <button class="btn" id="grab-token">从面板设置读取（需已登录）</button>
     </div>
     <div class="sub" style="margin-top:8px">
-      面板地址填根地址即可（<code>http://192.168.1.5</code>），把 <code>/openapi/v1</code> 一起粘进来也没关系，扩展会自动截掉。
+      面板地址填根地址即可（<code>http://192.168.1.5</code>），把 <code>/openapi/v1</code> 或 <code>/openapi/v2</code> 一起粘进来也没关系，扩展会自动截掉。扩展会优先用 V2 接口（面板 v2.0.3+），旧面板自动回退 V1。
     </div>
     <div class="msg" id="conn-msg"></div>
 
@@ -252,8 +252,8 @@
     <h2>说明与限制</h2>
     <div class="tips">
       · 点扩展图标＝在当前页直接开收藏浮层；<code>Alt+S</code> 一键收藏当前页到默认分组；右键菜单可以「收藏到指定分组」。<br />
-      · 全程走 Sun-Panel 官方 OpenAPI（<code>/openapi/v1/item/create</code> 等），不带账号密码；只有「图标代传图库」用到面板内部上传接口。<br />
-      · OpenAPI 不提供删除卡片、列全部卡片、设置打开方式/文字图标的接口，所以这些能力扩展做不到；需要时请到面板里操作。<br />
+      · 全程走 Sun-Panel 官方 OpenAPI：面板 v2.0.3+ 用 <code>/openapi/v2</code>（Bearer 令牌，图标走官方图库上传），旧面板自动回退 <code>/openapi/v1</code>（图标代传时用面板内部上传接口）。不带账号密码。<br />
+      · 收藏只用到「建卡片 / 查卡片 / 建分组 / 列分组 / 上传图库」这几项；V2 的打开方式、文字图标、卡片尺寸等参数扩展界面暂未提供，需要时请到面板里改。<br />
       · 只保留「网站导航」一种收藏形态：统一收域名，按域名去重。<br />
       · 扩展不收集任何数据，也没有中转服务器，请求只发向你自己的面板。
     </div>

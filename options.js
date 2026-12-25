@@ -142,7 +142,7 @@ $('recheck').addEventListener('click', async () => {
   showMsg(
     'conn-msg',
     state.panel
-      ? '连接正常：面板 v' + (state.panel.version || '?') + '，返回 ' + (state.groups || []).length + ' 个分组。'
+      ? '连接正常：面板 v' + (state.panel.version || '?') + (state.panel.apiVersion === 'v2' ? '（OpenAPI V2）' : '') + '，返回 ' + (state.groups || []).length + ' 个分组。'
       : '还没有连接面板：填地址和 OpenAPI token 连一次。',
     state.panel ? 'ok' : 'warn'
   );
@@ -173,7 +173,7 @@ async function pairWithToken() {
   if (res.ok) {
     $('t-token').value = '';
     await refresh();
-    showMsg('conn-msg', '已连接 ' + res.panel.host + '（v' + (res.panel.version || '?') + '），共 ' + (res.groups || []).length + ' 个分组。', 'ok');
+    showMsg('conn-msg', '已连接 ' + res.panel.host + '（v' + (res.panel.version || '?') + (res.panel.apiVersion === 'v2' ? ' · OpenAPI V2' : '') + '），共 ' + (res.groups || []).length + ' 个分组。', 'ok');
   } else {
     showMsg('conn-msg', res.error || '连接失败：确认地址可达、OpenAPI 已开启、token 正确', 'err');
   }
@@ -199,7 +199,7 @@ $('grab-token').addEventListener('click', async () => {
     btn.textContent = '从面板设置读取（需已登录）';
     $('t-token').value = direct.panel.token;
     await refresh();
-    showMsg('conn-msg', '已从面板设置读到 OpenAPI 地址与 token，连接成功（v' + (direct.panel.version || '?') + '）。', 'ok');
+    showMsg('conn-msg', '已从面板设置读到 OpenAPI 地址与 token，连接成功（v' + (direct.panel.version || '?') + (direct.panel.apiVersion === 'v2' ? ' · OpenAPI V2' : '') + '）。', 'ok');
     return;
   }
 

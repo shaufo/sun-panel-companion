@@ -2,7 +2,7 @@
 
 把 [AnGe-Panel](https://github.com/liandu2024/AnGe-Panel) 里那套「随手收藏」的体验，搬到你自己的 [Sun-Panel](https://github.com/hslr-s/sun-panel) 上。
 
-扩展只走 Sun-Panel **官方 OpenAPI**（`/openapi/v1/...`，面板 v1.7 起提供，v2 继续支持），用「面板地址 + OpenAPI token」连接，不需要账号密码，也不碰面板内部接口。
+扩展只走 Sun-Panel **官方 OpenAPI**：面板 v2.0.3 及以上自动使用 **OpenAPI V2**（`/openapi/v2/...`，`GET` 查询 + `POST` 写入，`Authorization: Bearer <token>`）；更早的面板自动回退 **OpenAPI V1**（`/openapi/v1/...`，`token` 请求头）。用「面板地址 + OpenAPI token」连接，不需要账号密码。
 
 ---
 
@@ -10,7 +10,7 @@
 
 Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`）对扩展不开放，直接调会 404 —— 这也是之前用登录 token 连接时报 `HTTP 404` 的原因。官方开放出来、能稳定长期使用的只有 OpenAPI，所以从 v2.0.0 起扩展整体切到 OpenAPI。
 
-代价是 OpenAPI 的能力边界比较窄：它只有「建卡片 / 查唯一标识 / 改卡片 / 建分组 / 列分组 / 读版本」，没有删除卡片、列全部卡片、设置打开方式或文字图标的接口。所以扩展能做到的事和做不到的事都在下面写清楚了。
+V2 的接口比 V1 丰富不少（建/改/批改卡片、查卡片、查分组内卡片、官方图库上传、解析地址、Pro 授权查询等），但仍没有删除卡片/分组的接口；扩展目前用到的是收藏流程需要的「建卡片 / 查卡片 / 建分组 / 列分组 / 上传图库」。所以扩展能做到的事和做不到的事都在下面写清楚了。
 
 ## 功能对照
 
@@ -32,7 +32,16 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 | 主页 / 启动页快捷设置 | ⚠️ 半自动 | 扩展不能替你改浏览器设置，复制面板地址后粘到 `chrome://settings/newTab`、`chrome://settings/onStartup` |
 | 多账号切换 / 分组公私隔离 | ❌ | 这套能力依赖面板服务端账号体系，OpenAPI 只有一个 token，插件无法切账号 |
 | 主题 / 语言 / 圆角同步 | ❌ | 面板 v2 的这些设置不走 OpenAPI，扩展无法读取 |
-| 小窗打开、文字图标、自定义背景色 | ❌ | 这些字段在 OpenAPI 里没有对应参数，需要到面板里改 |
+| 小窗打开、文字图标、自定义背景色 | ❌ | OpenAPI V2 已支持写入 `openMethod` / `icon.type=text` / `background`，但扩展界面暂未提供这些设置，需要时到面板里改 |
+
+## v2.7.0 更新
+
+- 支持 Sun-Panel **OpenAPI V2**（面板 v2.0.3+）：配对时先试 `/openapi/v2/version`，能用 V2 就自动切到 V2（`GET` 查询 + `POST` 写入，`Authorization: Bearer <token>`），旧面板自动回退 V1，不用手动选版本
+- V2 下分组、卡片判重、建分组、建卡片全部改走 V2 接口：`GET /itemCardGroups`、`GET /itemCards?onlyName=`、`POST /itemCardGroups`、`POST /itemCards`
+- 图标代传改用 V2 官方图库接口 `POST /gallery/uploads`（multipart `file` + `type=cardIcon`）：只用 OpenAPI token、不再需要面板登录态和内部上传接口；失败或被限流时自动退回外链图标，不挡住建卡
+- Iconify 搜索/外链图标在 V2 下写成在线图标（`icon.type = onlineIcon`，如 `mdi:github`）
+- 识别 V2 的 Problem Details 错误（401 token 失效 / 409 唯一标识冲突 / 422 字段校验 / 429 非 PRO 限流等），给出中文提示；建卡超时后自动回查唯一标识，已建好就不再误报
+- 面板版本号兼容带 `v` 前缀（如 `v2.0.3`）
 
 ## v2.6.17 更新
 
@@ -70,7 +79,7 @@ Sun-Panel v2 的面板前端接口（老版本里的 `/api/panel/itemIcon/...`�
 
 ## 安装
 
-1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.6.17.zip` 并解压（也可以直接 `git clone` 本仓库）
+1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.7.0.zip` 并解压（也可以直接 `git clone` 本仓库）
 2. 打开 `chrome://extensions`，右上角开启「开发者模式」
 3. 点「加载已解压的扩展程序」，选解压出来的 `sun-panel-companion` 目录
 
@@ -80,7 +89,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 ## 连接面板
 
-**最省事的方式：先登录面板。** 扩展只要发现浏览器里有已登录的面板页，就会直接读它「系统应用 → 设置 → OpenAPI」里的 token，并把地址按当前面板 origin 补成 `/openapi/v1`，全程不用复制粘贴；点扩展图标时如果还没配对会自动做一次。
+**最省事的方式：先登录面板。** 扩展只要发现浏览器里有已登录的面板页，就会直接读它「系统应用 → 设置 → OpenAPI」里的 token，并把地址按当前面板 origin 自动匹配 `/openapi/v2` 或 `/openapi/v1`，全程不用复制粘贴；点扩展图标时如果还没配对会自动做一次。
 
 要手动连也行：
 
@@ -88,13 +97,13 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 2. 右键扩展图标 →「选项」，或在 `chrome://extensions` 里点「扩展程序选项」（首次安装会自动打开设置页），然后：
    - 面板地址填根地址，例如 `http://192.168.1.5`
    - 把 token 粘进去，点「用 Token 连接」
-3. 连上后设置页会显示面板版本（例如 v2.0.2）和分组数
+3. 连上后设置页会显示面板版本（例如 v2.0.3）和分组数
 
 几个贴心处理：
 
-- 地址里带着 `/openapi/v1` 一起粘进来没关系，扩展会自动截掉
+- 地址里带着 `/openapi/v1` 或 `/openapi/v2` 一起粘进来没关系，扩展会自动截掉
 - token 粘整段 `{"data":{"token":"..."}}`、带引号的字符串、`Bearer xxx`、`token=xxx` 都能识别
-- 不想手动找 token，可以在设置页点「从面板设置读取（需已登录）」：先直接读面板 OpenAPI 设置，读不到再回退到「扫标签页候选值 + `/openapi/v1/version` 逐个验证」
+- 不想手动找 token，可以在设置页点「从面板设置读取（需已登录）」：先直接读面板 OpenAPI 设置，读不到再回退到「扫标签页候选值 + `/openapi/v2/version`（或 `/openapi/v1/version`）逐个验证」
 - 面板设置页里 token 默认是 40 个星号（纯前端掩码）；如果自动读接口失败且你正停在这个设置页，扩展会替你点「显示」取明文，再点回去隐藏
 - 面板页开着的时候，扩展也会自己尝试配对，成功后图标上闪一下 ✓
 
@@ -108,11 +117,12 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 - **设置页**：连接管理、收藏偏好、新标签页、书签同步
 - **新标签页**：设置页里填主地址（局域网）和备用地址（外网），以后开新标签就直接进面板
 
-图标怎么存（v2.3.0 起默认由浏览器代传）：
+图标怎么存（v2.3.0 起默认由浏览器代传，v2.7.0 起按面板版本走不同通道）：
 
-- 站点图标 / 图片外链：浏览器先把图片下载下来，再 `POST` 到面板的 `/api/file/uploadImg`（`type=2` 卡片图标），拿到 `/static/...` 地址后写进卡片。这样面板不用自己出网，YouTube、GitHub 这类被墙的原图也能存进**面板图库**。
+- **面板 v2.0.3+（OpenAPI V2）**：浏览器先下载图片（6 秒超时），再 `POST /openapi/v2/gallery/uploads`（`file` + `type=cardIcon`，Bearer 令牌）传进当前账号的私人图库，返回的 `/uploads/...` 地址写成卡片 `icon.src`。不再依赖面板登录态，也不用面板内部接口。非 PRO 面板图库上传限每 30 分钟 10 次，超限或被拒时自动退回外链图标，卡片照样建上。
+- **旧面板（OpenAPI V1）**：浏览器先把图片下载下来，再 `POST` 到面板的 `/api/file/uploadImg`（`type=2` 卡片图标），拿到 `/static/...` 地址后写进卡片。这样面板不用自己出网，YouTube、GitHub 这类被墙的原图也能存进**面板图库**。
 - 传不上去（面板没登录过、接口拒了、图片超过 3 MB）就退回老办法：带 `isSaveIcon: true` 让面板自己下载；面板也拉不动时会自动去掉 `isSaveIcon` 重试一次，保证卡片能建上。
-- 搜索图标（Iconify）按 SVG 外链引用，不下载、不上传（`isSaveIcon: false`），面板需要能访问 `api.iconify.design`。
+- 搜索图标（Iconify）：V2 下直接写成在线图标（`onlineIcon`，如 `mdi:github`），V1 下按 SVG 外链引用；都不下载、不上传。
 
 收藏时的字段处理：
 
@@ -123,7 +133,20 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 ## 接口一览
 
-全部 `POST`，请求头 `token`，返回 `code === 0` 为成功。
+配对时先 `GET /openapi/v2/version`，成功即走 V2；否则回退 V1。V2 成功直接返回资源 JSON，失败返回 `application/problem+json`（`reason` / `detail` / `violations` / `retryAfter`）。
+
+**OpenAPI V2（面板 v2.0.3+，推荐）**：`Authorization: Bearer <token>`，读取用 `GET`、写入用 `POST`。
+
+| 用途 | 接口 | 关键参数 |
+| --- | --- | --- |
+| 连通性 / 读版本 | `GET /openapi/v2/version` | → `{ version, versionCode }` |
+| 列分组 | `GET /openapi/v2/itemCardGroups` | → 分组数组（`id` / `title` / `onlyName`） |
+| 建分组 | `POST /openapi/v2/itemCardGroups` | `{title, onlyName}` → `201` |
+| 按唯一标识查卡片 | `GET /openapi/v2/itemCards?onlyName=xxx` | 命中返回卡片；`404 NOT_FOUND` = 不存在 |
+| 建卡片 | `POST /openapi/v2/itemCards` | `{url, title, description, onlyName, icon, itemCardGroupId}` → `201` |
+| 上传卡片图标 | `POST /openapi/v2/gallery/uploads` | multipart `file` + `type=cardIcon` → `{ fileUrl }` |
+
+**OpenAPI V1（旧面板兼容）**：全部 `POST`，请求头 `token`，返回 `code === 0` 为成功。
 
 | 用途 | 接口 | 关键参数 |
 | --- | --- | --- |
@@ -133,7 +156,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 | 按唯一标识查卡片 | `/openapi/v1/item/getInfoByOnlyName` | `{onlyName}`，`1203` = 不存在 |
 | 建卡片 | `/openapi/v1/item/create` | `{url, title, iconUrl, description, itemGroupID, onlyName, isSaveIcon}` |
 
-另用到一个**不在 OpenAPI 里**的面板内部接口（浏览器代传图标）：
+V1 另用到一个**不在 OpenAPI 里**的面板内部接口（浏览器代传图标）：
 
 | 用途 | 接口 | 关键参数 |
 | --- | --- | --- |
@@ -162,7 +185,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 ```
 sun-panel-companion/
-├── manifest.json      MV3 清单，v2.6.17（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
+├── manifest.json      MV3 清单，v2.7.0（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
 ├── background.js      OpenAPI 客户端、配对、去重、图标搜索、地址探测、书签同步、菜单与命令
 ├── content.js         token 扫描与自动配对、面板卡片索引、右键「收藏到指定分组」浮层、页面图标清单
 ├── popup.html/js      工具栏弹窗（锚在图标下）：状态栏、分组/标题/地址/图标/备注、保存
@@ -176,23 +199,23 @@ sun-panel-companion/
 - **没有删除能力**：OpenAPI 不提供删除接口，扩展只能加不能删，删卡片请到面板里操作
 - **判重是尽力而为**：手工在面板里加的卡片没有本扩展的唯一标识，只能靠「面板页开着时读页面卡片」补一刀；面板页没开时可能会重复导入
 - **自动读 token 依赖面板登录态**：`/api/openApi/getTokenStatusInfo` 不属于官方 OpenAPI，面板以后改版可能会变；读不到时手动填地址 + token 仍然可用
-- **图标代传需要面板登录过**：上传走面板登录态，浏览器里至少开着一次已登录的面板页，扩展才能拿到 token（缓存 30 分钟，之后要重新打开面板）。没拿到就自动退回 `isSaveIcon`，不会卡住建卡
-- **代传落的是「我的图库」**：`/api/file/uploadImg` 只能确认写进当前账号图库，接口里没有“公共图库”开关；卡片引用的是图片地址，所以在公共图库看到与否取决于面板侧归属规则
+- **图标代传（仅 V1 面板）需要面板登录过**：V1 面板上传走面板登录态，浏览器里至少开着一次已登录的面板页，扩展才能拿到 token（缓存 30 分钟，之后要重新打开面板）；没拿到就自动退回 `isSaveIcon`。V2 面板走官方图库上传接口，只用 OpenAPI token，不再需要登录态
+- **代传落的是「我的图库」**：V2 `POST /gallery/uploads` 写进当前 token 对应账号的私人图库（公共图库上传需要 PRO + 管理员，扩展暂未使用）；非 PRO 面板图库上传限每 30 分钟 10 次，超限时图标退回外链地址。V1 的 `/api/file/uploadImg` 也只能确认写进当前账号图库
 - **搜索图标要能上外网**：图标检索走 Iconify 公共接口，离线或纯内网环境下搜索会失败，但站点图标与图片外链不受影响
 - **新标签页接管是静态声明**：`chrome_url_overrides` 在安装时生效、运行时撤不掉；关掉开关后新标签页只会显示一张说明卡，想彻底回到 Chrome 默认页只能卸载扩展
 - **iframe 模式依赖面板不禁止内嵌**：反向代理若给面板加了 `X-Frame-Options` 或 CSP，内嵌会白屏，这时改用默认的跳转模式
 - **token 会失效**：面板里点「刷新 Token」后旧 token 立即失效，扩展会提示，重新填一次即可
 - **多账号切换做不到**：OpenAPI 只有当前面板的一个 token，插件没有「切到另一个账号空间」的能力；要用多账号得在设置里换 token
 - **没有插件更新提醒**：扩展没接版本服务端，新版需要手动换文件夹
-- **不支持打开方式 / 文字图标 / 主题同步**：这些字段 OpenAPI 不接受，见上面的功能对照
+- **打开方式 / 卡片尺寸 / 文字图标 / 主题同步**：V2 接口可以写打开方式、卡片尺寸等字段，但扩展界面暂未提供这些设置；主题同步仍做不到，需要时请到面板里改
 
 ## 自测
 
 不依赖浏览器加载扩展，用 Node 直接跑真实代码：
 
-- `background.js`：Node `vm` 加载 + 打桩 chrome API，对着本地模拟的 v2 OpenAPI 服务跑 62 项断言（配对、从面板设置读 token、token 清洗、去重、强制添加、图标搜索、图标代传图库、拉图失败退化、地址探测、书签同步、请求头校验等）
-- `popup.js`：jsdom 跑 23 项（连接状态、预填、分组联动、图标选择器与搜索、保存参数、重复锁、未连接引导）
-- `content.js`：jsdom 跑 26 项（token 候选扫描、登录态上报、卡片索引、浮层渲染、类型开关已移除、站点图标 / 搜索图标选择、保存与强制添加、浮层关闭）
-- `options.js`：jsdom 跑 20 项（Token 登录、读取按钮、开关持久化、新标签页地址保存与探测、同步固定按域名、书签树）
+- `background.js`：Node `vm` 加载 + 打桩 chrome API，对着本地模拟的 OpenAPI 服务跑 72 项 V1 断言 + 41 项 V2 断言（配对/自动识别 V2、从面板设置读 token、token 清洗、去重、强制添加、图标搜索、图标代传图库、V2 图库限流退化、建卡超时回查、地址探测、书签同步、请求头与路径校验等）
+- `popup.js`：jsdom 跑 30 项（连接状态、预填、分组联动、图标选择器与搜索、保存参数、重复锁、未连接引导）
+- `content.js`：jsdom 跑 37 项（token 候选扫描、登录态上报、卡片索引、浮层渲染、类型开关已移除、站点图标 / 搜索图标选择、保存与强制添加、浮层关闭）
+- `options.js`：jsdom 跑 21 项（Token 登录、读取按钮、开关持久化、新标签页地址保存与探测、同步固定按域名、书签树）
 
 全部通过后才打包发布。

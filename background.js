@@ -1,18 +1,22 @@
 /**
  * Sun-Panel 伴侣 — background service worker
  *
- * 走 Sun-Panel 官方 OpenAPI（v1.7+ 起提供，面板「设置 → OpenAPI」里开）：
- *   POST {host}/openapi/v1/version                     {} -> data.version
- *   POST {host}/openapi/v1/itemGroup/getList           {} -> data.list[]
- *   POST {host}/openapi/v1/itemGroup/create            {title, onlyName?}
- *   POST {host}/openapi/v1/item/getInfoByOnlyName      {onlyName} -> data{}
- *   POST {host}/openapi/v1/item/create                 {url,title,iconUrl,description,itemGroupID,onlyName,isSaveIcon}
+ * 同时支持两代官方 OpenAPI，配对时自动识别（先试 V2，不通再回退 V1）：
  *
- * 全部 POST，请求头 token 鉴权，code===0 为成功。
- * 面板内部接口（/api/panel/...）不对外开放，所以本扩展不再依赖登录态，只用 OpenAPI token。
+ * V2（面板 v2.0.3+，推荐）：/openapi/v2，GET 查询 + POST 写入，头 Authorization: Bearer <token>，
+ *   成功直接返回资源 JSON，错误是 HTTP 状态码 + application/problem+json（reason / detail / retryAfter）。
+ *   GET  /version                       -> { version, versionCode }
+ *   GET  /itemCardGroups                -> 分组数组 [{ id, title, onlyName, ... }]
+ *   POST /itemCardGroups                { title, onlyName } -> 201 分组
+ *   GET  /itemCards?onlyName=xxx        -> 卡片；404 表示不存在
+ *   POST /itemCards                     { url, title, description, onlyName, icon, itemCardGroupId } -> 201
+ *   POST /gallery/uploads               multipart(file, type=cardIcon) -> { fileUrl }（浏览器代传图标）
+ *
+ * V1（面板 v1.7 ~ v2.0.2，保留兼容）：/openapi/v1，全部 POST，头 token 鉴权，code===0 为成功。
  */
 
 const API_PREFIX = '/openapi/v1';
+const API_PREFIX_V2 = '/openapi/v2';
 
 const DEFAULT_SETTINGS = {
   useRootDomain: true, // 默认收藏根域名
@@ -147,6 +151,187 @@ async function panelApi(path, body, panel, timeout) {
   return apiCall(target, path, body, timeout);
 }
 
+/* ------------------------------ OpenAPI V2 ------------------------------- */
+
+const V2_RATE_LIMIT_TEXT = {
+  GALLERY_UPLOAD_RATE_LIMIT_NON_PRO: '上传图库',
+  ITEM_CARD_READ_RATE_LIMIT_NON_PRO: '查询卡片',
+  ITEM_CARD_CREATE_RATE_LIMIT_NON_PRO: '创建卡片',
+  ITEM_CARD_UPDATE_RATE_LIMIT_NON_PRO: '更新卡片',
+  ITEM_CARD_BATCH_RATE_LIMIT_NON_PRO: '批量更新卡片',
+  SITE_INFO_RESOLVE_RATE_LIMIT_NON_PRO: '解析地址',
+  ITEM_CARD_GROUP_ITEMS_RATE_LIMIT_NON_PRO: '查询分组内卡片'
+};
+
+/* V2 错误是 RFC 9457 Problem Details：按 status / reason 翻译成扩展里通用的 ApiError.code / message */
+function v2ProblemError(status, problem) {
+  const p = problem && typeof problem === 'object' ? problem : {};
+  const reason = String(p.reason || '');
+  const detail = String(p.detail || '').trim();
+  const title = String(p.title || '').trim();
+  let message = '';
+  let code = status || -3;
+
+  if (reason === 'UNAUTHENTICATED' || status === 401) {
+    code = 1000;
+    message = 'OpenAPI token 无效或已过期：请到面板「设置 → OpenAPI」重新复制 token 后重新连接';
+  } else if (reason === 'PERMISSION_DENIED') {
+    code = 403;
+    message = '当前账号没有权限：' + (detail || '需要管理员角色');
+  } else if (reason === 'PRO_LICENSE_REQUIRED') {
+    code = 403;
+    message = '这个操作需要面板开通 PRO 授权';
+  } else if (reason === 'ALREADY_EXISTS') {
+    code = 1202;
+    message = '唯一标识已存在' + (detail ? '：' + detail : '');
+  } else if (reason === 'NOT_FOUND') {
+    code = 1203;
+    message = detail ? '面板里没有找到：' + detail : '面板里没有找到对应记录';
+  } else if (reason === 'VALIDATION_FAILED') {
+    code = 1001;
+    const list = Array.isArray(p.violations) ? p.violations : [];
+    message = list.length
+      ? '参数校验失败：' + list.map((v) => [v && v.field, (v && (v.detail || v.reason)) || ''].filter(Boolean).join(' ')).join('；')
+      : '参数校验失败' + (detail ? '：' + detail : '');
+  } else if (reason === 'INVALID_ARGUMENT') {
+    code = 1001;
+    message = '参数格式不正确' + (detail ? '：' + detail : '');
+  } else if (reason === 'INVALID_SITE_URL') {
+    code = 1001;
+    message = '不是一个合法的 http(s) 地址';
+  } else if (reason === 'UNSUPPORTED_FILE_FORMAT') {
+    code = 1001;
+    message = '面板图库不支持这种图片格式';
+  } else if (V2_RATE_LIMIT_TEXT[reason]) {
+    code = 429;
+    const wait = Number(p.retryAfter || 0);
+    message = '面板未开通 PRO，' + V2_RATE_LIMIT_TEXT[reason] + '次数受限' + (wait > 0 ? '，约 ' + wait + ' 秒后再试' : '，请稍后再试');
+  } else if (status === 429) {
+    code = 429;
+    const wait = Number(p.retryAfter || 0);
+    message = '面板限流了' + (wait > 0 ? '，约 ' + wait + ' 秒后再试' : '，请稍后再试');
+  } else if (status >= 500) {
+    code = status;
+    message = '面板服务出错（HTTP ' + status + '）' + (detail ? '：' + detail : '');
+  } else {
+    message = detail || title || ('面板返回 HTTP ' + status);
+  }
+
+  const err = new ApiError(code, message);
+  err.status = status;
+  err.reason = reason;
+  err.retryAfter = Number(p.retryAfter || 0);
+  return err;
+}
+
+/* V2 请求：GET 查询、POST JSON / FormData；Authorization: Bearer <token> */
+async function apiV2(panel, method, path, opts) {
+  const options = opts || {};
+  const host = trimHost(panel && panel.host);
+  let url = host + API_PREFIX_V2 + path;
+  if (options.query) {
+    const qs = new URLSearchParams();
+    for (const key of Object.keys(options.query)) {
+      const value = options.query[key];
+      if (value === undefined || value === null || value === '') continue;
+      qs.set(key, String(value));
+    }
+    const str = qs.toString();
+    if (str) url += '?' + str;
+  }
+
+  const headers = {
+    Authorization: 'Bearer ' + ((panel && panel.token) || ''),
+    Accept: 'application/json'
+  };
+  let body;
+  if (options.form) {
+    body = options.form;
+  } else if (method !== 'GET' && method !== 'HEAD') {
+    headers['Content-Type'] = 'application/json; charset=utf-8';
+    body = JSON.stringify(options.body || {});
+  }
+
+  const timeout = options.timeout || 15000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  let res;
+  let text = '';
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body,
+      signal: controller.signal,
+      credentials: 'omit',
+      cache: 'no-store'
+    });
+    text = await res.text();
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new ApiError(-2, '请求超时：面板没有响应');
+    throw new ApiError(-2, '无法连接面板：' + ((err && err.message) || err));
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let json = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch (err) {
+      json = null;
+    }
+  }
+
+  if (res.ok) {
+    if (json === null) {
+      if (res.status === 204 || !text) return {};
+      throw new ApiError(-4, '面板返回的不是 JSON，请确认地址填的是 Sun-Panel 本身');
+    }
+    return json;
+  }
+
+  if (res.status === 404 && !json) {
+    throw new ApiError(-3, '面板没有 OpenAPI V2 接口（404）：需要 Sun-Panel v2.0.3 及以上并开启 OpenAPI');
+  }
+  throw v2ProblemError(res.status, json || {});
+}
+
+/* 老版本存下来的面板没有 apiVersion 字段：探测一次并记住，失败就按 V1 处理 */
+async function rememberApiVersion(host, apiVersion) {
+  try {
+    const state = await getState();
+    let changed = false;
+    const panels = state.panels.map((p) => {
+      if (p.host === host && p.apiVersion !== apiVersion) {
+        changed = true;
+        return Object.assign({}, p, { apiVersion });
+      }
+      return p;
+    });
+    if (changed) await storeSet({ panels });
+  } catch (err) {
+    /* 记不住就下次再探 */
+  }
+}
+
+async function ensureApiVersion(panel) {
+  if (!panel) return '';
+  if (panel.apiVersion === 'v2' || panel.apiVersion === 'v1') return panel.apiVersion;
+  try {
+    await apiV2(panel, 'GET', '/version', { timeout: 8000 });
+    panel.apiVersion = 'v2';
+    await rememberApiVersion(panel.host, 'v2');
+    return 'v2';
+  } catch (err) {
+    if (err && (err.code === -3 || err.code === -4)) {
+      panel.apiVersion = 'v1';
+      await rememberApiVersion(panel.host, 'v1');
+    }
+    return 'v1';
+  }
+}
+
 /* ------------------------------- token 处理 ------------------------------- */
 
 /* 兼容整段 JSON、带引号、Bearer、token= 前缀 */
@@ -173,13 +358,46 @@ function normalizeToken(raw) {
     .trim();
 }
 
+function cleanVersion(value) {
+  return String(value == null ? '' : value).trim().replace(/^v/i, '');
+}
+
 async function checkPanel(host, token) {
   const cleanHost = trimHost(host);
   if (!/^https?:\/\//i.test(cleanHost)) throw new ApiError(-10, '面板地址要以 http:// 或 https:// 开头');
   const cleanToken = normalizeToken(token);
   if (!cleanToken) throw new ApiError(-10, '请填写 OpenAPI token');
-  const data = await apiCall({ host: cleanHost, token: cleanToken }, '/version', {}, 10000);
-  return { host: cleanHost, token: cleanToken, version: data.version || '', versionCode: data.versionCode || 0 };
+
+  // 先试 V2（面板 v2.0.3+）：GET /openapi/v2/version + Authorization: Bearer <token>
+  let v2Error = null;
+  try {
+    const data = await apiV2({ host: cleanHost, token: cleanToken }, 'GET', '/version', { timeout: 8000 });
+    return {
+      host: cleanHost,
+      token: cleanToken,
+      version: cleanVersion(data.version),
+      versionCode: data.versionCode || 0,
+      apiVersion: 'v2'
+    };
+  } catch (err) {
+    v2Error = err;
+  }
+
+  // 面板还没有 V2，或这串 token 只对 V1 有效：回退 V1 再校验一次
+  try {
+    const data = await apiCall({ host: cleanHost, token: cleanToken }, '/version', {}, 10000);
+    return {
+      host: cleanHost,
+      token: cleanToken,
+      version: cleanVersion(data.version),
+      versionCode: data.versionCode || 0,
+      apiVersion: 'v1'
+    };
+  } catch (err) {
+    // V2 已经明确是 token 问题（401）时，优先提示 V2 的说法
+    if (v2Error && v2Error.code === 1000 && err && err.code !== -3) throw v2Error;
+    throw err;
+  }
 }
 
 async function pairPanel({ host, token }) {
@@ -196,6 +414,7 @@ async function pairPanel({ host, token }) {
     host: checked.host,
     token: checked.token,
     version: checked.version,
+    apiVersion: checked.apiVersion,
     groupCount: groups.length,
     pairedAt: Date.now(),
     pairedBefore: previous ? previous.pairedAt : null
@@ -332,10 +551,19 @@ async function grabTokenFromTab(host) {
 /* ------------------------------- 面板数据 -------------------------------- */
 
 function mapGroup(g) {
+  // V2 分组：{ id, onlyName, title, ... }；V1 分组：{ itemGroupID, title, onlyName }
+  if (g && g.itemGroupID === undefined && g.id !== undefined) {
+    return { id: g.id, title: g.title || '未命名分组', onlyName: g.onlyName || '' };
+  }
   return { id: g.itemGroupID, title: g.title || '未命名分组', onlyName: g.onlyName || '' };
 }
 
 async function listGroups(panel) {
+  const version = await ensureApiVersion(panel);
+  if (version === 'v2') {
+    const list = await apiV2(panel, 'GET', '/itemCardGroups');
+    return (Array.isArray(list) ? list : []).map(mapGroup);
+  }
   const data = await panelApi('/itemGroup/getList', {}, panel);
   const list = (data && data.list) || [];
   return list.map(mapGroup);
@@ -387,6 +615,20 @@ function onlyNameOf(key) {
 
 async function findItemByOnlyName(panel, onlyName) {
   if (!onlyName) return null;
+  const version = await ensureApiVersion(panel);
+  if (version === 'v2') {
+    try {
+      const card = await apiV2(panel, 'GET', '/itemCards', { query: { onlyName } });
+      if (!card || typeof card !== 'object') return null;
+      // 统一成 V1 卡片的字段名，后续只读 itemGroupID / title / url / iconUrl
+      return Object.assign({}, card, {
+        itemGroupID: card.itemCardGroupId !== undefined ? card.itemCardGroupId : card.itemGroupID
+      });
+    } catch (err) {
+      if (err && err.code === 1203) return null;
+      throw err;
+    }
+  }
   try {
     const data = await panelApi('/item/getInfoByOnlyName', { onlyName }, panel);
     return data && (data.onlyName || data.url) ? data : null;
@@ -457,16 +699,34 @@ async function findDuplicate(url, rootOnly, panel) {
 async function ensureGroup(title, panel) {
   const clean = String(title || '').trim().slice(0, 20);
   if (!clean) throw new ApiError(-10, '分组名称不能为空');
-  const groups = await groupsCached(panel);
+  const target = panel || activePanel(await getState());
+  if (!target || !target.token) throw new ApiError(-1, '还没有连接 Sun-Panel 面板');
+  const version = await ensureApiVersion(target);
+  const groups = await groupsCached(target);
   const hit = groups.find((g) => g.title === clean);
   if (hit) return hit;
   const onlyName = 'sp_g_' + shortHash(clean);
+  if (version === 'v2') {
+    try {
+      const created = await apiV2(target, 'POST', '/itemCardGroups', { body: { title: clean, onlyName } });
+      if (created && created.id !== undefined) {
+        groupCache.at = 0;
+        return mapGroup(created);
+      }
+    } catch (err) {
+      if (!err || err.code !== 1202) throw err;
+    }
+    const fresh = await groupsCached(target, true);
+    const created = fresh.find((g) => g.onlyName === onlyName) || fresh.find((g) => g.title === clean);
+    if (!created) throw new ApiError(-5, '分组创建后没读到，请稍后重试');
+    return created;
+  }
   try {
-    await panelApi('/itemGroup/create', { title: clean, onlyName }, panel);
+    await panelApi('/itemGroup/create', { title: clean, onlyName }, target);
   } catch (err) {
     if (err.code !== 1202) throw err;
   }
-  const fresh = await groupsCached(panel, true);
+  const fresh = await groupsCached(target, true);
   const created = fresh.find((g) => g.onlyName === onlyName) || fresh.find((g) => g.title === clean);
   if (!created) throw new ApiError(-5, '分组创建后没读到，请稍后重试');
   return created;
@@ -523,17 +783,83 @@ async function createItem(input, panel) {
     if (hit) onlyName = onlyName + '_' + Date.now().toString(36).slice(-4);
   }
 
+  const version = await ensureApiVersion(target);
+  const description = String(input.description || '').slice(0, 100);
+  const sourceIcon = input.iconUrl || guessFavicon(url);
+  const wantSaveIcon = input.iconSave === undefined ? settings.saveIcon : Boolean(input.iconSave);
+  const wantUpload = input.iconUpload === undefined ? settings.iconUpload !== false : Boolean(input.iconUpload);
+
+  if (version === 'v2') {
+    let iconUrl = sourceIcon;
+    let uploaded = '';
+    if (wantUpload && wantSaveIcon && iconUrl) {
+      try {
+        uploaded = await uploadIconToGalleryV2(target, iconUrl);
+      } catch (err) {
+        uploaded = '';
+      }
+    }
+    if (uploaded) iconUrl = uploaded;
+
+    const payload = {
+      url,
+      title,
+      description,
+      onlyName,
+      icon: v2Icon(iconUrl)
+    };
+    if (groupId) payload.itemCardGroupId = groupId;
+
+    try {
+      await apiV2(target, 'POST', '/itemCards', { body: payload, timeout: 15000 });
+    } catch (err) {
+      // 超时但面板其实已经建好了：回查唯一标识确认一次，不误报超时
+      if (err && err.code === -2 && /超时/.test(err.message || '')) {
+        let hit = null;
+        try {
+          hit = await findItemByOnlyName(target, onlyName);
+        } catch (err2) {
+          hit = null;
+        }
+        if (hit) {
+          groupCache.at = 0;
+          return {
+            host: trimHost(target.host),
+            groupId,
+            onlyName,
+            url,
+            title,
+            iconUrl: (hit.icon && hit.icon.src) || hit.iconUrl || iconUrl,
+            iconUploaded: Boolean(uploaded),
+            apiVersion: 'v2'
+          };
+        }
+      }
+      throw err;
+    }
+    groupCache.at = 0;
+    return {
+      host: trimHost(target.host),
+      groupId,
+      onlyName,
+      url,
+      title,
+      iconUrl,
+      iconUploaded: Boolean(uploaded),
+      apiVersion: 'v2'
+    };
+  }
+
+  /* ---------- V1（面板 v2.0.2 及更早）---------- */
   const payload = {
     url,
     title,
-    description: String(input.description || '').slice(0, 100),
-    iconUrl: input.iconUrl || guessFavicon(url),
+    description,
+    iconUrl: sourceIcon,
     onlyName
   };
   if (groupId) payload.itemGroupID = groupId;
 
-  const wantSaveIcon = input.iconSave === undefined ? settings.saveIcon : Boolean(input.iconSave);
-  const wantUpload = input.iconUpload === undefined ? settings.iconUpload !== false : Boolean(input.iconUpload);
   let uploaded = '';
   if (wantUpload && wantSaveIcon && payload.iconUrl) {
     try {
@@ -573,7 +899,8 @@ async function createItem(input, panel) {
               url,
               title,
               iconUrl: hit.iconUrl || payload.iconUrl,
-              iconUploaded: false
+              iconUploaded: false,
+              apiVersion: 'v1'
             };
           }
         }
@@ -584,7 +911,15 @@ async function createItem(input, panel) {
     }
   }
   groupCache.at = 0;
-  return { host: trimHost(target.host), groupId, onlyName, url, title, iconUrl: payload.iconUrl, iconUploaded: Boolean(uploaded) };
+  return { host: trimHost(target.host), groupId, onlyName, url, title, iconUrl: payload.iconUrl, iconUploaded: Boolean(uploaded), apiVersion: 'v1' };
+}
+
+/* V2 卡片图标：Iconify 外链用在线图标名，其余按图片地址写入 */
+function v2Icon(iconUrl) {
+  const value = String(iconUrl || '');
+  const m = value.match(/api\.iconify\.design\/([a-z0-9-]+)\/([a-z0-9-]+)(?:-[a-z0-9]+)?\.svg/i);
+  if (m) return { type: 'onlineIcon', src: '', text: m[1] + ':' + m[2], svgShrink: false };
+  return { type: 'imageUrl', src: value, text: '', svgShrink: false };
 }
 
 /* ------------------------------ 图标代传到图库 ----------------------------- */
@@ -693,11 +1028,58 @@ async function fetchIconBlob(url, timeout = 6000) {
     if (contentType && !contentType.startsWith('image/')) return null;
     const blob = await res.blob();
     if (!blob || !blob.size || blob.size > 3 * 1024 * 1024) return null;
-    return blob;
+    return { blob, contentType };
   } catch (err) {
     return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/* 面板图库（V2）只认受支持的扩展名，文件名不是图片扩展名时按 Content-Type 补一个 */
+function iconFileName(url, contentType) {
+  const supported = /\.(png|jpe?g|gif|webp|svg|ico|avif|heic)$/i;
+  let name = '';
+  try {
+    name = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
+  } catch (err) {
+    name = '';
+  }
+  name = name.replace(/[^\w.\-]+/g, '-').slice(0, 40);
+  if (name && supported.test(name)) return name;
+  const type = String(contentType || '').toLowerCase();
+  const ext = /svg/.test(type) ? '.svg'
+    : /png/.test(type) ? '.png'
+      : /jpe?g/.test(type) ? '.jpg'
+        : /gif/.test(type) ? '.gif'
+          : /webp/.test(type) ? '.webp'
+            : /icon|ico/.test(type) ? '.ico'
+              : /avif/.test(type) ? '.avif'
+                : '.png';
+  const base = (name || 'icon').replace(/\.[a-z0-9]{1,8}$/i, '') || 'icon';
+  return base + ext;
+}
+
+/* V2 官方图库上传：POST /openapi/v2/gallery/uploads（multipart：file + type=cardIcon），Bearer 鉴权 */
+async function uploadIconToGalleryV2(panel, url) {
+  const host = trimHost(panel && panel.host);
+  if (!host || !/^https?:\/\//i.test(String(url || ''))) return '';
+  if (String(url).startsWith(host + '/uploads/') || String(url).startsWith(host + '/static/') || String(url).startsWith(host + '/api/file/')) return '';
+  const fetched = await fetchIconBlob(url);
+  if (!fetched) return '';
+  const form = new FormData();
+  form.append('file', fetched.blob, iconFileName(url, fetched.contentType));
+  form.append('type', 'cardIcon');
+  try {
+    const res = await apiV2(panel, 'POST', '/gallery/uploads', { form, timeout: 12000 });
+    const fileUrl = res && (res.fileUrl || res.url);
+    if (!fileUrl) return '';
+    const value = String(fileUrl);
+    if (/^https?:\/\//i.test(value)) return value;
+    return host + (value.startsWith('/') ? '' : '/') + value;
+  } catch (err) {
+    // 限流 / 上传失败不挡住建卡：退回直接用外链图标
+    return '';
   }
 }
 
@@ -734,8 +1116,9 @@ async function uploadIconToGallery(panel, url) {
   const loginToken = await loginTokenFor(host);
   if (!loginToken) return '';
 
-  const blob = await fetchIconBlob(url);
-  if (!blob) return '';
+  const fetched = await fetchIconBlob(url);
+  if (!fetched) return '';
+  const blob = fetched.blob;
 
   let name = 'icon';
   try {
@@ -1064,6 +1447,7 @@ async function overlayInit(payload) {
     ok: true,
     host: panel.host,
     version: panel.version || '',
+    apiVersion: panel.apiVersion || '',
     groups,
     settings: state.settings,
     duplicate

@@ -507,7 +507,7 @@
       return;
     }
 
-    setStatus('ok', '已连接' + (boot.version ? ' · v' + boot.version : ''));
+    setStatus('ok', '已连接' + (boot.version ? ' · v' + boot.version : '') + (boot.apiVersion === 'v2' ? ' · V2' : ''));
     settings = boot.settings || {};
     groups = boot.groups || [];
     renderGroups();

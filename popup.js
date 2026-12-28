@@ -98,6 +98,7 @@
   let groups = [];
   let iconUrl = '';
   let iconSave = true;
+  let iconFromPage = false;
   let autoPairTried = false;
 
   function showUnpaired(reason) {
@@ -186,9 +187,10 @@
     $('icon-hint').textContent = iconSave ? '保存时会把图标存进面板图库' : '图标用外链地址';
   }
 
-  function setIcon(url, save) {
+  function setIcon(url, save, fromPage) {
     iconUrl = String(url || '').trim();
     iconSave = Boolean(iconUrl) && Boolean(save);
+    iconFromPage = Boolean(iconUrl) && Boolean(fromPage);
     $('picker').style.display = 'none';
     paintIcon();
   }
@@ -266,7 +268,7 @@
         empty.textContent = '这个页面没有声明图标，试试搜索图标或贴图片链接';
         picker.appendChild(empty);
       } else {
-        picker.appendChild(iconGrid(list, (url) => setIcon(url, settings.saveIcon !== false)));
+        picker.appendChild(iconGrid(list, (url) => setIcon(url, settings.saveIcon !== false, true)));
       }
       picker.appendChild(footerLink('不要图标', () => setIcon('', false)));
       return;
@@ -438,12 +440,15 @@
       rootOnly: isRootUrl(url),
       iconUrl,
       iconSave,
+      iconPageIcon: iconFromPage,
       skipDedupe: Boolean(force)
     });
     if (res.ok) {
       btn.textContent = '已保存 ✓';
-      setStatus('ok', res.iconUploaded ? '已保存 · 图标入图库' : '已保存');
-      setTimeout(() => window.close(), 600);
+      if (res.iconUploaded) setStatus('ok', '已保存 · 图标入图库');
+      else if (res.iconError) setStatus('bad', '已保存 · 图标未入图库（外链）');
+      else setStatus('ok', '已保存');
+      setTimeout(() => window.close(), res.iconError ? 1400 : 600);
       return;
     }
     btn.disabled = false;
@@ -539,6 +544,7 @@
       iconUrl = siteIcons.length ? siteIcons[0].url : rootUrl(tab.url) + 'favicon.ico';
     }
     iconSave = settings.saveIcon !== false;
+    iconFromPage = Boolean(iconUrl);
     paintIcon();
   }
 

@@ -180,6 +180,27 @@ $('open-panel').addEventListener('click', () => {
   if (state.panel) chrome.tabs.create({ url: state.panel.host });
 });
 
+$('migrate-icons').addEventListener('click', async () => {
+  const btn = $('migrate-icons');
+  if (!state.panel) return showMsg('conn-msg', '还没有连接面板。', 'warn');
+  btn.disabled = true;
+  btn.textContent = '正在转存…';
+  showMsg('conn-msg', '正在扫描面板里的外链图标并转存到图库，请稍候…', 'warn');
+  const res = await send({ type: 'migrateIcons' });
+  btn.disabled = false;
+  btn.textContent = '外链图标转存图库';
+  if (!res.ok) return showMsg('conn-msg', res.error || '转存失败', 'err');
+  const r = res.report || {};
+  let text = '扫描了 ' + (r.scanned || 0) + ' 张卡片（外链图标 ' + (r.external || 0) + ' 张），成功转存 ' + (r.migrated || 0) + ' 张。';
+  if (r.rateLimited) {
+    text += '面板未开通 PRO，' + (r.stoppedAt || '上传图库') + '达到限流上限' + (r.retryAfter > 0 ? '，约 ' + r.retryAfter + ' 秒后再点一次继续' : '，稍后再点一次继续') + '。';
+  }
+  if (r.failed && r.failed.length) {
+    text += '失败 ' + r.failed.length + ' 张：' + r.failed.slice(0, 3).map((f) => (f.title || f.group || '') + '（' + f.reason + '）').join('；');
+  }
+  showMsg('conn-msg', text, r.failed && r.failed.length ? 'warn' : 'ok');
+});
+
 $('unpair').addEventListener('click', async () => {
   if (!confirm('断开后会清除已保存的面板地址与 token，确定吗？')) return;
   await send({ type: 'unpair' });

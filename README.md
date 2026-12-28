@@ -34,6 +34,13 @@ V2 的接口比 V1 丰富不少（建/改/批改卡片、查卡片、查分组�
 | 主题 / 语言 / 圆角同步 | ❌ | 面板 v2 的这些设置不走 OpenAPI，扩展无法读取 |
 | 小窗打开、文字图标、自定义背景色 | ❌ | OpenAPI V2 已支持写入 `openMethod` / `icon.type=text` / `background`，但扩展界面暂未提供这些设置，需要时到面板里改 |
 
+## v2.8.0 更新
+
+- 图标上传图库更稳：后台直接下载图标失败时（自签名 HTTPS、限 Referer、内网分段），自动让已打开的同源标签页再取一次，再退回 Chrome 图标缓存（`_favicon`，需 manifest 的 `favicon` 权限）——像 `https://192.168.1.5:9443/favicon.svg` 这种证书不被信任的站点也能传进图库，卡片不再只能挂外链
+- 上传文件名按实际拿到的 Content-Type 纠正后缀（Chrome 缓存返回 PNG 时不再沿用原地址的 `.svg`，避免面板按 SVG 返回导致裂图）
+- 上传失败不再悄悄退回外链：浮层、弹窗、快捷收藏通知、同步提示会说明原因（图库限流 429、图标下载失败、token 失效等）；只对「页面自己的图标」走 Chrome 缓存兜底，手填外链图标失败就如实报错，不会偷偷换成站点图标
+- 设置页「面板连接」新增 **外链图标转存图库** 按钮：把面板里已经存成外链地址的卡片图标逐个传进图库并用 `POST /openapi/v2/itemCards:update` 改写成图库地址（仅 OpenAPI V2 面板；非 PRO 每 30 分钟限 10 次上传/10 次查询分组，触发限流会停下并提示等待秒数，稍后再点一次继续）
+
 ## v2.7.1 更新
 
 - 设置页「Token 登录」标题旁新增接口徽标：已登录时显示「当前登录：V2 接口」或「当前登录：V1 接口」（鼠标悬停可见说明），未登录显示「未登录」
@@ -85,7 +92,7 @@ V2 的接口比 V1 丰富不少（建/改/批改卡片、查卡片、查分组�
 
 ## 安装
 
-1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.7.1.zip` 并解压（也可以直接 `git clone` 本仓库）
+1. 到 [Releases](https://github.com/shaufo/sun-panel-companion/releases/latest) 下载 `sun-panel-companion-v2.8.0.zip` 并解压（也可以直接 `git clone` 本仓库）
 2. 打开 `chrome://extensions`，右上角开启「开发者模式」
 3. 点「加载已解压的扩展程序」，选解压出来的 `sun-panel-companion` 目录
 
@@ -125,7 +132,7 @@ Chrome / Edge 都可以。要求 Chrome 104+。
 
 图标怎么存（v2.3.0 起默认由浏览器代传，v2.7.0 起按面板版本走不同通道）：
 
-- **面板 v2.0.3+（OpenAPI V2）**：浏览器先下载图片（6 秒超时），再 `POST /openapi/v2/gallery/uploads`（`file` + `type=cardIcon`，Bearer 令牌）传进当前账号的私人图库，返回的 `/uploads/...` 地址写成卡片 `icon.src`。不再依赖面板登录态，也不用面板内部接口。非 PRO 面板图库上传限每 30 分钟 10 次，超限或被拒时自动退回外链图标，卡片照样建上。
+- **面板 v2.0.3+（OpenAPI V2）**：浏览器先下载图片（6 秒超时）；直接下载失败时让同源标签页在页面环境里再取一次，再不行（仅限页面自己的图标）退回 Chrome 图标缓存 `_favicon` 拿 PNG；拿到后 `POST /openapi/v2/gallery/uploads`（`file` + `type=cardIcon`，Bearer 令牌）传进当前账号的私人图库，返回的 `/uploads/...` 地址写成卡片 `icon.src`。不再依赖面板登录态，也不用面板内部接口。上传文件名按实际 Content-Type 纠正后缀。非 PRO 面板图库上传限每 30 分钟 10 次，超限或被拒时退回外链图标并在界面提示原因（卡片照样建上）。已有外链图标可在设置页点「外链图标转存图库」批量转存。
 - **旧面板（OpenAPI V1）**：浏览器先把图片下载下来，再 `POST` 到面板的 `/api/file/uploadImg`（`type=2` 卡片图标），拿到 `/static/...` 地址后写进卡片。这样面板不用自己出网，YouTube、GitHub 这类被墙的原图也能存进**面板图库**。
 - 传不上去（面板没登录过、接口拒了、图片超过 3 MB）就退回老办法：带 `isSaveIcon: true` 让面板自己下载；面板也拉不动时会自动去掉 `isSaveIcon` 重试一次，保证卡片能建上。
 - 搜索图标（Iconify）：V2 下直接写成在线图标（`onlineIcon`，如 `mdi:github`），V1 下按 SVG 外链引用；都不下载、不上传。
@@ -191,7 +198,7 @@ V1 另用到一个**不在 OpenAPI 里**的面板内部接口（浏览器代传�
 
 ```
 sun-panel-companion/
-├── manifest.json      MV3 清单，v2.7.1（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
+├── manifest.json      MV3 清单，v2.8.0（chrome_url_overrides 接管新标签页，default_popup 锚在图标下）
 ├── background.js      OpenAPI 客户端、配对、去重、图标搜索、地址探测、书签同步、菜单与命令
 ├── content.js         token 扫描与自动配对、面板卡片索引、右键「收藏到指定分组」浮层、页面图标清单
 ├── popup.html/js      工具栏弹窗（锚在图标下）：状态栏、分组/标题/地址/图标/备注、保存

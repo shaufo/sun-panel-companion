@@ -788,18 +788,24 @@ async function createItem(input, panel) {
   const sourceIcon = input.iconUrl || guessFavicon(url);
   const wantSaveIcon = input.iconSave === undefined ? settings.saveIcon : Boolean(input.iconSave);
   const wantUpload = input.iconUpload === undefined ? settings.iconUpload !== false : Boolean(input.iconUpload);
+  // 图标本身就是目标站点自己的图标时，才允许退回 Chrome 图标缓存；手填的外链图标不换成站点图标
+  const pageIcon = input.iconPageIcon === undefined
+    ? (!input.iconUrl || input.iconUrl === guessFavicon(url))
+    : Boolean(input.iconPageIcon);
 
   if (version === 'v2') {
     let iconUrl = sourceIcon;
     let uploaded = '';
+    let iconError = '';
     if (wantUpload && wantSaveIcon && iconUrl) {
-      try {
-        uploaded = await uploadIconToGalleryV2(target, iconUrl);
-      } catch (err) {
-        uploaded = '';
+      const up = await uploadIconToGalleryV2(target, iconUrl, { pageUrl: url, pageIcon });
+      if (up && up.url) {
+        uploaded = up.url;
+        iconUrl = up.url;
+      } else {
+        iconError = (up && up.error) || '';
       }
     }
-    if (uploaded) iconUrl = uploaded;
 
     const payload = {
       url,
@@ -831,6 +837,7 @@ async function createItem(input, panel) {
             title,
             iconUrl: (hit.icon && hit.icon.src) || hit.iconUrl || iconUrl,
             iconUploaded: Boolean(uploaded),
+            iconError,
             apiVersion: 'v2'
           };
         }
@@ -846,6 +853,7 @@ async function createItem(input, panel) {
       title,
       iconUrl,
       iconUploaded: Boolean(uploaded),
+      iconError,
       apiVersion: 'v2'
     };
   }
@@ -861,15 +869,20 @@ async function createItem(input, panel) {
   if (groupId) payload.itemGroupID = groupId;
 
   let uploaded = '';
+  let iconError = '';
+  let uploadError = '';
   if (wantUpload && wantSaveIcon && payload.iconUrl) {
-    try {
-      uploaded = await uploadIconToGallery(target, payload.iconUrl);
-    } catch (err) {
-      uploaded = '';
+    const up = await uploadIconToGallery(target, payload.iconUrl, { pageUrl: url, pageIcon });
+    if (up && up.url) {
+      uploaded = up.url;
+      payload.iconUrl = up.url;
+    } else {
+      uploadError = (up && up.error) || '';
+      if (payload.iconUrl) payload.isSaveIcon = true;
     }
+  } else if (wantSaveIcon && payload.iconUrl) {
+    payload.isSaveIcon = true;
   }
-  if (uploaded) payload.iconUrl = uploaded;
-  else if (wantSaveIcon && payload.iconUrl) payload.isSaveIcon = true;
 
   try {
     // 让面板自己去拉图标时可能卡很久（面板连不上目标站点时会一直等），别让整条保存熬满 15 秒才报超时
@@ -879,6 +892,7 @@ async function createItem(input, panel) {
     // 面板拉不动图标时会把整条创建打回/卡住，这里退一步只存外链，卡片至少能建上
     if (payload.isSaveIcon && (timedOut || /icon/i.test(err.message || ''))) {
       delete payload.isSaveIcon;
+      iconError = uploadError || '图标未能存入图库，已退回外链地址';
       try {
         await panelApi('/item/create', payload, target);
       } catch (err2) {
@@ -900,6 +914,7 @@ async function createItem(input, panel) {
               title,
               iconUrl: hit.iconUrl || payload.iconUrl,
               iconUploaded: false,
+              iconError,
               apiVersion: 'v1'
             };
           }
@@ -911,7 +926,7 @@ async function createItem(input, panel) {
     }
   }
   groupCache.at = 0;
-  return { host: trimHost(target.host), groupId, onlyName, url, title, iconUrl: payload.iconUrl, iconUploaded: Boolean(uploaded), apiVersion: 'v1' };
+  return { host: trimHost(target.host), groupId, onlyName, url, title, iconUrl: payload.iconUrl, iconUploaded: Boolean(uploaded), iconError, apiVersion: 'v1' };
 }
 
 /* V2 卡片图标：Iconify 外链用在线图标名，其余按图片地址写入 */
@@ -1036,7 +1051,110 @@ async function fetchIconBlob(url, timeout = 6000) {
   }
 }
 
-/* 面板图库（V2）只认受支持的扩展名，文件名不是图片扩展名时按 Content-Type 补一个 */
+function blobFromBase64(base64, contentType) {
+  try {
+    const bin = atob(String(base64 || ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const type = String(contentType || '').toLowerCase().startsWith('image/') ? contentType : 'image/png';
+    return new Blob([bytes], { type });
+  } catch (err) {
+    return null;
+  }
+}
+
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch (err) {
+    return '';
+  }
+}
+
+/* 后台直接下载图标失败时（自签名 HTTPS、限 Referer、内网分段），
+   让已经打开的、同源标签页在页面环境里再取一次：证书在标签页里通常已被放行 */
+async function fetchIconBlobFromTab(iconUrl) {
+  const iconOrigin = originOf(iconUrl);
+  if (!iconOrigin) return null;
+  let tabs = [];
+  try {
+    tabs = await queryTabs();
+  } catch (err) {
+    tabs = [];
+  }
+  const hit = tabs.find((tab) => tab && tab.id && tab.url && originOf(tab.url) === iconOrigin);
+  if (!hit || typeof chrome.tabs.sendMessage !== 'function') return null;
+  try {
+    const res = await Promise.race([
+      chrome.tabs.sendMessage(hit.id, { type: 'fetchIconBytes', url: iconUrl }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+    ]);
+    if (!res || !res.ok || !res.base64) return null;
+    const blob = blobFromBase64(res.base64, res.contentType);
+    if (!blob || !blob.size || blob.size > 3 * 1024 * 1024) return null;
+    return { blob, contentType: String(res.contentType || blob.type || 'image/png').toLowerCase() };
+  } catch (err) {
+    return null;
+  }
+}
+
+/* Chrome 自带的站点图标缓存（需要 manifest 里的 "favicon" 权限）：
+   用户访问过的站点即使证书自签名，也能从这里拿到 PNG */
+async function fetchChromeFaviconBlob(pageUrl, timeout = 5000) {
+  if (!pageUrl) return null;
+  let url = '';
+  try {
+    if (typeof chrome.runtime.getURL !== 'function') return null;
+    url = chrome.runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent(pageUrl) + '&size=64');
+  } catch (err) {
+    return null;
+  }
+  if (!url) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: controller.signal });
+    if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') || 'image/png').toLowerCase();
+    if (!contentType.startsWith('image/')) return null;
+    const blob = await res.blob();
+    if (!blob || !blob.size || blob.size > 3 * 1024 * 1024) return null;
+    return { blob, contentType };
+  } catch (err) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* 取图标字节：① 直接下载 ② 同源标签页里取 ③ 图标本身是页面图标时，退回 Chrome 图标缓存 */
+async function acquireIconBlob(iconUrl, pageUrl, pageIcon) {
+  const direct = await fetchIconBlob(iconUrl);
+  if (direct) return Object.assign({ via: 'fetch' }, direct);
+  const fromTab = await fetchIconBlobFromTab(iconUrl);
+  if (fromTab) return Object.assign({ via: 'tab' }, fromTab);
+  if (pageIcon !== false) {
+    const cached = await fetchChromeFaviconBlob(pageUrl || iconUrl);
+    if (cached) return Object.assign({ via: 'chrome' }, cached);
+  }
+  return null;
+}
+
+function iconExtFromType(contentType) {
+  const type = String(contentType || '').toLowerCase();
+  if (/svg/.test(type)) return '.svg';
+  if (/png/.test(type)) return '.png';
+  if (/jpe?g/.test(type)) return '.jpg';
+  if (/gif/.test(type)) return '.gif';
+  if (/webp/.test(type)) return '.webp';
+  if (/icon|ico/.test(type)) return '.ico';
+  if (/avif/.test(type)) return '.avif';
+  if (/heic|heif/.test(type)) return '.heic';
+  return '';
+}
+
+/* 面板图库（V2）只认受支持的扩展名；以实际拿到的 Content-Type 为准
+   （Chrome 图标缓存统一返回 PNG，不能沿用原地址的 .svg 后缀，否则面板按 SVG 提供会裂图） */
 function iconFileName(url, contentType) {
   const supported = /\.(png|jpe?g|gif|webp|svg|ico|avif|heic)$/i;
   let name = '';
@@ -1046,40 +1164,45 @@ function iconFileName(url, contentType) {
     name = '';
   }
   name = name.replace(/[^\w.\-]+/g, '-').slice(0, 40);
-  if (name && supported.test(name)) return name;
-  const type = String(contentType || '').toLowerCase();
-  const ext = /svg/.test(type) ? '.svg'
-    : /png/.test(type) ? '.png'
-      : /jpe?g/.test(type) ? '.jpg'
-        : /gif/.test(type) ? '.gif'
-          : /webp/.test(type) ? '.webp'
-            : /icon|ico/.test(type) ? '.ico'
-              : /avif/.test(type) ? '.avif'
-                : '.png';
+  const byType = iconExtFromType(contentType);
   const base = (name || 'icon').replace(/\.[a-z0-9]{1,8}$/i, '') || 'icon';
-  return base + ext;
+  if (byType) return base + byType;
+  if (name && supported.test(name)) return name;
+  return base + '.png';
 }
 
-/* V2 官方图库上传：POST /openapi/v2/gallery/uploads（multipart：file + type=cardIcon），Bearer 鉴权 */
-async function uploadIconToGalleryV2(panel, url) {
+/* V2 官方图库上传：POST /openapi/v2/gallery/uploads（multipart：file + type=cardIcon），Bearer 鉴权
+   返回 { url, error, code, retryAfter }：url 非空表示已进图库，否则 error 说明原因 */
+async function uploadIconToGalleryV2(panel, url, opts) {
+  const options = opts || {};
   const host = trimHost(panel && panel.host);
-  if (!host || !/^https?:\/\//i.test(String(url || ''))) return '';
-  if (String(url).startsWith(host + '/uploads/') || String(url).startsWith(host + '/static/') || String(url).startsWith(host + '/api/file/')) return '';
-  const fetched = await fetchIconBlob(url);
-  if (!fetched) return '';
+  if (!host || !/^https?:\/\//i.test(String(url || ''))) return { url: '', error: '', code: 0, retryAfter: 0 };
+  if (String(url).startsWith(host + '/uploads/') || String(url).startsWith(host + '/static/') || String(url).startsWith(host + '/api/file/')) {
+    return { url: '', error: '', code: 0, retryAfter: 0 };
+  }
+  const fetched = await acquireIconBlob(url, options.pageUrl, options.pageIcon);
+  if (!fetched) {
+    return { url: '', error: '图标下载失败（站点打不开、证书不受信任或没有图标），已退回外链地址', code: -2, retryAfter: 0 };
+  }
   const form = new FormData();
   form.append('file', fetched.blob, iconFileName(url, fetched.contentType));
   form.append('type', 'cardIcon');
   try {
     const res = await apiV2(panel, 'POST', '/gallery/uploads', { form, timeout: 12000 });
     const fileUrl = res && (res.fileUrl || res.url);
-    if (!fileUrl) return '';
+    if (!fileUrl) return { url: '', error: '面板图库没有返回图标地址，已退回外链地址', code: -4, retryAfter: 0 };
     const value = String(fileUrl);
-    if (/^https?:\/\//i.test(value)) return value;
-    return host + (value.startsWith('/') ? '' : '/') + value;
+    const finalUrl = /^https?:\/\//i.test(value) ? value : host + (value.startsWith('/') ? '' : '/') + value;
+    return { url: finalUrl, error: '', code: 0, retryAfter: 0 };
   } catch (err) {
-    // 限流 / 上传失败不挡住建卡：退回直接用外链图标
-    return '';
+    // 限流 / 上传失败不挡住建卡：退回外链图标，但把原因带回给界面提示
+    const reason = (err && err.message) || '上传图库失败';
+    return {
+      url: '',
+      error: /外链地址/.test(reason) ? reason : reason + '，已退回外链地址',
+      code: (err && err.code) || 0,
+      retryAfter: Number((err && err.retryAfter) || 0)
+    };
   }
 }
 
@@ -1107,37 +1230,99 @@ async function postIconToGallery(host, blob, name, headers, timeout = 8000) {
   }
 }
 
-async function uploadIconToGallery(panel, url) {
+async function uploadIconToGallery(panel, url, opts) {
+  const options = opts || {};
   const host = trimHost(panel && panel.host);
-  if (!host || !/^https?:\/\//i.test(String(url || ''))) return '';
+  if (!host || !/^https?:\/\//i.test(String(url || ''))) return { url: '', error: '', code: 0 };
   // 已经是面板图库里的图（/static/... 或上传接口返回的地址）就不用再传
-  if (String(url).startsWith(host + '/static/') || String(url).startsWith(host + '/api/file/')) return '';
+  if (String(url).startsWith(host + '/static/') || String(url).startsWith(host + '/api/file/') || String(url).startsWith(host + '/uploads/')) {
+    return { url: '', error: '', code: 0 };
+  }
 
   const loginToken = await loginTokenFor(host);
-  if (!loginToken) return '';
+  if (!loginToken) return { url: '', error: '面板登录态已失效（打开面板页刷新一次再试）', code: -12 };
 
-  const fetched = await fetchIconBlob(url);
-  if (!fetched) return '';
+  const fetched = await acquireIconBlob(url, options.pageUrl, options.pageIcon);
+  if (!fetched) return { url: '', error: '图标下载失败（站点打不开或证书不受信任）', code: -2 };
   const blob = fetched.blob;
 
-  let name = 'icon';
-  try {
-    const path = new URL(url).pathname.split('/').pop() || 'icon';
-    name = path.slice(-40) || 'icon';
-  } catch (err) {
-    /* 用默认名字 */
-  }
+  const name = iconFileName(url, fetched.contentType);
 
   const attempts = [{ token: loginToken }, { Authorization: 'Bearer ' + loginToken }];
   for (const headers of attempts) {
     const json = await postIconToGallery(host, blob, name, headers);
     if (json && json.code === 0 && json.data && json.data.imageUrl) {
       const imageUrl = String(json.data.imageUrl);
-      if (/^https?:\/\//i.test(imageUrl)) return imageUrl;
-      return host + (imageUrl.startsWith('/') ? '' : '/') + imageUrl;
+      const finalUrl = /^https?:\/\//i.test(imageUrl) ? imageUrl : host + (imageUrl.startsWith('/') ? '' : '/') + imageUrl;
+      return { url: finalUrl, error: '', code: 0 };
     }
   }
-  return '';
+  return { url: '', error: '面板图库接口拒绝了这个图标', code: -3 };
+}
+
+/* 把已经存成外链地址的卡片图标转存进面板图库（仅 OpenAPI V2 面板支持） */
+async function migrateExternalIcons() {
+  const state = await getState();
+  const target = activePanel(state);
+  if (!target) throw new ApiError(-1, '还没有连接 Sun-Panel 面板');
+  const version = await ensureApiVersion(target);
+  if (version !== 'v2') throw new ApiError(-1, '旧版面板（OpenAPI V1）没有图库查询接口，无法自动转存');
+  const host = trimHost(target.host);
+  const groupsRaw = await apiV2(target, 'GET', '/itemCardGroups', { timeout: 12000 });
+  const groups = Array.isArray(groupsRaw) ? groupsRaw : [];
+  const report = { groups: 0, scanned: 0, external: 0, migrated: 0, failed: [], rateLimited: false, retryAfter: 0, stoppedAt: '' };
+
+  outer:
+  for (const g of groups) {
+    let cards = [];
+    try {
+      cards = await apiV2(target, 'GET', '/itemCardGroups/itemCards', { query: { id: g.id }, timeout: 12000 });
+    } catch (err) {
+      if (err && err.code === 429) {
+        report.rateLimited = true;
+        report.retryAfter = Number(err.retryAfter || 0);
+        report.stoppedAt = '查询分组卡片';
+        break;
+      }
+      report.failed.push({ group: g.title || '', reason: (err && err.message) || '查询分组卡片失败' });
+      continue;
+    }
+    report.groups += 1;
+    for (const card of Array.isArray(cards) ? cards : []) {
+      report.scanned += 1;
+      const icon = card.icon || {};
+      const src = String((!icon.type || icon.type === 'imageUrl' ? (icon.src || card.iconUrl) : '') || '').trim();
+      if (!src || !/^https?:\/\//i.test(src)) continue;
+      if (src.startsWith(host + '/uploads/') || src.startsWith(host + '/static/') || src.startsWith(host + '/api/file/')) continue; // 已经是面板自己托管的图库地址
+      report.external += 1;
+      const up = await uploadIconToGalleryV2(target, src, { pageUrl: card.url || src, pageIcon: true });
+      if (!up || !up.url) {
+        if (up && up.code === 429) {
+          report.rateLimited = true;
+          report.retryAfter = Number(up.retryAfter || 0);
+          report.stoppedAt = '上传图库';
+          break outer;
+        }
+        report.failed.push({ title: card.title || card.url || '', reason: (up && up.error) || '上传图库失败' });
+        continue;
+      }
+      try {
+        const payload = { id: card.id, icon: { type: 'imageUrl', src: up.url, text: '', svgShrink: Boolean(icon.svgShrink) } };
+        await apiV2(target, 'POST', '/itemCards:update', { body: payload, timeout: 12000 });
+        report.migrated += 1;
+      } catch (err) {
+        if (err && err.code === 429) {
+          report.rateLimited = true;
+          report.retryAfter = Number(err.retryAfter || 0);
+          report.stoppedAt = '更新卡片';
+          break outer;
+        }
+        report.failed.push({ title: card.title || card.url || '', reason: (err && err.message) || '更新卡片失败' });
+      }
+    }
+  }
+  groupCache.at = 0;
+  return report;
 }
 
 /* -------------------------------- 快捷收藏 ------------------------------- */
@@ -1170,14 +1355,14 @@ async function quickAdd(tab) {
   const rootOnly = true;
   const url = targetUrl(tab, { useRootDomain: true });
   try {
-    await createItem({
+    const created = await createItem({
       title: suggestTitle(tab),
       url,
       rootOnly,
       groupId: groupForType(state.settings)
     });
     await flashBadge('✓');
-    await notify('已收藏到网站导航', suggestTitle(tab));
+    await notify('已收藏到网站导航', suggestTitle(tab) + (created && created.iconError ? '\n' + created.iconError : ''));
     return { ok: true, type };
   } catch (err) {
     await flashBadge('!', '#D03050');
@@ -1597,6 +1782,9 @@ async function dispatch(msg) {
 
     case 'createItem':
       return { ok: true, ...(await createItem(msg)) };
+
+    case 'migrateIcons':
+      return { ok: true, report: await migrateExternalIcons() };
 
     case 'quickAdd': {
       const tab = msg.tab && msg.tab.url ? msg.tab : await currentTab();

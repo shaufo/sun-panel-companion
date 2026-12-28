@@ -733,6 +733,7 @@
     /* 图标：站点图标 / 搜索图标 / 图片链接 / 不要图标 */
     let iconUrl = pageIconUrl();
     let iconSave = settings.saveIcon !== false;
+    let iconFromPage = Boolean(iconUrl);
     const iconBox = el('div', { class: 'icon-box' });
     const iconHint = el('span', { class: 'hint grow' });
     const picker = el('div', { class: 'picker', style: 'display:none' });
@@ -751,9 +752,10 @@
       }
     }
 
-    function setIcon(url, save) {
+    function setIcon(url, save, fromPage) {
       iconUrl = String(url || '').trim();
       iconSave = Boolean(iconUrl) && Boolean(save);
+      iconFromPage = Boolean(iconUrl) && Boolean(fromPage);
       picker.style.display = 'none';
       paintIcon();
     }
@@ -791,7 +793,7 @@
           grid.appendChild(el('button', {
             class: 'icon-item' + (item.url === iconUrl ? ' on' : ''),
             title: item.url,
-            onClick: () => setIcon(item.url, true)
+            onClick: () => setIcon(item.url, true, true)
           }, [
             el('img', { src: item.url, alt: '' }),
             el('span', { class: 'cap', text: item.size ? item.size + 'px' : 'ico' })
@@ -964,12 +966,13 @@
         rootOnly: isRootAddress(url),
         iconUrl,
         iconSave,
+        iconPageIcon: iconFromPage,
         skipDedupe: Boolean(force)
       });
       if (res.ok) {
         saveBtn.textContent = '已保存 ✓';
-        showToast('已收藏到 Sun-Panel');
-        setTimeout(closeOverlay, 700);
+        showToast(res.iconError ? '已收藏到 Sun-Panel；' + res.iconError : '已收藏到 Sun-Panel');
+        setTimeout(closeOverlay, res.iconError ? 2200 : 700);
       } else {
         saveBtn.disabled = false;
         saveBtn.textContent = '保存到面板';
@@ -979,6 +982,27 @@
     }
 
     saveBtn.addEventListener('click', () => save(false));
+  }
+
+  /* 后台下载图标失败时（自签名证书等），由页面环境按同源请求再取一次，转成 base64 送回后台 */
+  async function fetchIconBytes(url) {
+    try {
+      const res = await fetch(url, { credentials: 'include', cache: 'force-cache' });
+      if (!res || !res.ok) return { ok: false };
+      const ct = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').toLowerCase();
+      if (ct && !/^image\//.test(ct) && !/octet-stream/.test(ct)) return { ok: false };
+      const buf = await res.arrayBuffer();
+      if (!buf || !buf.byteLength || buf.byteLength > 2 * 1024 * 1024) return { ok: false };
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return { ok: true, contentType: ct || 'image/png', base64: btoa(binary) };
+    } catch (err) {
+      return { ok: false };
+    }
   }
 
   /* ------------------------------ 消息入口 ------------------------------- */
@@ -1016,6 +1040,10 @@
     if (msg.type === 'pageIcons') {
       const icons = pageIconCandidates().map((c) => ({ url: c.url, size: c.size || 0 }));
       sendResponse({ ok: true, icons });
+      return true;
+    }
+    if (msg.type === 'fetchIconBytes') {
+      fetchIconBytes(msg.url).then(sendResponse);
       return true;
     }
     if (msg.type === 'ping') {
